@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CaseRelay · Knowledge index</title>
+<style>
+*{box-sizing:border-box}body{--ink:#192c38;--muted:#576a78;--line:#d8e1e6;--green:#00685b;--mint:#e6f5f1;margin:0;background:#f2f5f7;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+header,.bar,.top,.controls,.flex,.tags,.filters{display:flex;align-items:center;gap:10px}header{background:#112934;color:#fff;padding:14px clamp(16px,3vw,55px);gap:13px}header strong{font-size:20px;letter-spacing:-.6px}header b{color:#68e3be}.subtitle{font-size:14px;border-left:1px solid #4f656e;padding-left:14px;color:#cbd7dd}.local{margin-left:auto;display:flex;gap:7px;align-items:center;color:#b5f0de;font-size:13px}
+main{max-width:1850px;margin:auto;padding:18px clamp(16px,3vw,55px);height:calc(100dvh - 58px);display:flex;flex-direction:column;gap:13px}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:none;background:none;padding:0;text-align:left}button:hover{color:var(--green)}:focus-visible{outline:3px solid #068875;outline-offset:-3px}
+.search,select{border:1px solid #bccbd3;border-radius:9px;background:white;min-width:0;height:44px}.search{flex:1;display:flex;align-items:center;padding-left:14px;gap:10px;color:var(--muted)}.search:focus-within{box-shadow:0 0 0 2px #00816b}.search input{flex:1;min-width:0;outline:none;border:none;padding:9px 8px 9px 0;color:var(--ink);background:transparent}.search input::placeholder{color:#657784}select{padding:0 27px 0 11px;max-width:210px}.reset{font-weight:600;color:var(--green);padding:8px}
+#kinds{display:flex;gap:4px;flex-wrap:wrap}#kinds button{font-weight:600;border-radius:7px;padding:6px 11px;color:var(--muted)}#kinds button:hover{background:#e1eaed}#kinds [aria-pressed=true],#kinds [aria-pressed=true]:hover{color:white;background:#1b3e4c}#kinds span{font-weight:400;margin-left:8px;font-size:12px;opacity:.9}#count{margin-left:auto;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:clamp(310px,32%,490px) 1fr;gap:15px;min-height:0;flex:1}.panel{background:white;border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 4px #1b3e4c05;overflow:auto;min-width:0;scrollbar-color:#bfced5 transparent}
+.item{display:block;width:100%;border-bottom:1px solid #e6ebee;padding:14px 17px;overflow-wrap:anywhere}.item:hover,.link:hover{background:#f4f9f9}.item[aria-current=true]{background:#edf8f5;box-shadow:inset 4px 0 #058470}.item strong,.link strong{display:block;line-height:1.38;font-size:15px;margin:7px 0 4px}.item strong,.excerpt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.excerpt{font-size:13px;color:var(--muted)}.pill,.chip{font-size:12px;line-height:1.55;font-weight:600;border-radius:5px;padding:2px 8px;background:#edf1f4;color:#435c6d;overflow-wrap:anywhere}.contact{background:var(--mint);color:#006553}.query{background:#e9ecff;color:#3c4796}.note{background:#fff0db;color:#8b501a}.date{margin-left:auto;font-size:12px;color:var(--muted)}.tags,.top{gap:6px;flex-wrap:wrap}
+#detail{padding:clamp(20px,2vw,32px);overflow-wrap:anywhere}h1{font-size:clamp(21px,2vw,29px);line-height:1.25;letter-spacing:-.5px;margin:13px 0}h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);margin:21px 0 8px}p{white-space:pre-wrap;margin:0;line-height:1.65}.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));background:#f5f8f9;gap:15px;padding:14px 16px;border-radius:8px;margin:17px 0}.meta small{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}.meta strong{font-weight:600}.warn{background:#ffF5e4;color:#724717;padding:10px 14px;border-left:3px solid #d99e4a;border-radius:3px;margin:14px 0;font-size:13px}
+pre{max-height:48vh;overflow:auto;margin:0;padding:18px;border-radius:8px;background:#142b39;color:#e3f7fc;tab-size:4;font:13px/1.65 Consolas,Monaco,monospace}.chip{font:13px/1.6 Consolas,monospace;padding:3px 8px}.link{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px 13px;margin-bottom:7px;display:flex;align-items:center;gap:10px}.link strong{font-size:14px;margin:0;flex:1}.source{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px;margin-top:20px}.source div{margin-top:4px}.source b{color:var(--ink);margin-right:8px}.empty{padding:35px 16px;text-align:center;color:var(--muted)}.more{padding:13px;width:100%;color:var(--green);text-align:center;font-weight:600}footer{color:#506372;font-size:12px;display:flex;align-items:center;gap:7px}#back{font-weight:600;color:var(--green);margin-bottom:18px}
+@media(max-width:800px){.subtitle{display:none}.controls,.bar{align-items:stretch;flex-direction:column;gap:7px}.search{flex:auto}.filters select{flex:1;max-width:none}.filters{gap:6px}.bar{gap:5px}#kinds button{padding:6px 8px;font-size:13px}#kinds span{margin-left:4px}#count{margin:0;font-size:12px}main{padding:12px;gap:10px}.grid{display:block}.panel{height:100%}body:not(.reading) #detail,.reading #results,.reading .controls,.reading .bar{display:none}footer{line-height:1.4}header{padding:13px 15px}#detail{padding:17px}}
+#object{max-width:195px}
+@media(max-width:1100px){#object{max-width:132px}.filters select{padding:0 4px}}
+@media(max-width:800px){.filters{display:grid;grid-template-columns:1fr 1fr 1fr auto}#object{max-width:100%;width:100%}.filters select{width:100%;font-size:13px}}
+@media(max-width:480px){.filters{grid-template-columns:1fr 1fr}.filters select,.filters .reset{height:34px}.filters .reset{padding:2px}.local{font-size:11px;gap:3px}header{gap:6px}.search{height:39px}.search input{font-size:14px}footer{font-size:11px}}
+
+#run{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:#4c626f}
+#run:empty{display:none}#run b{font-weight:650;color:#173341}
+#run .stages{margin-left:auto;display:flex;gap:5px}
+.stages button{border:1px solid #c8d7dd;padding:7px 13px;border-radius:8px;background:white;color:#224556}
+.stages button[aria-pressed=true]{background:#006859;color:white;border-color:#006859}
+.change{background:#e4f5ed;border-left:3px solid #19806a;color:#0d5647;font-size:13px;padding:10px 14px;margin:8px 0;border-radius:3px}.prior{width:100%;padding:14px 16px;border:1px solid #c5ded9;background:#f5fbf9;border-radius:10px;margin-bottom:9px;display:block;overflow-wrap:anywhere}
+.prior strong{display:block;font-size:15px;color:#00685b;margin-bottom:3px}.prior .explain{font-size:13px;display:block;color:#375369}
+.prior .delta{font-size:13px;display:block;color:#754311;margin-top:5px}
+.prior:hover{background:#e1f5ed;border-color:#168677}
+.status{margin-top:5px;font-size:12px;color:#007064;font-weight:600}.mini{display:block;color:#4e6575;font-size:12px;margin-top:3px}
+.jira{background:#e6edff;color:#28489e}
+@media(max-width:800px){#run{gap:5px;font-size:12px}#run .stages{margin-left:0;width:100%;gap:4px}.stages button{flex:1;padding:5px;font-size:12px;text-align:center}.reading #run{display:none}#kinds button{padding:5px 6px}}
+ .link>.pill{flex:none;white-space:nowrap}.link>span:nth-child(2){min-width:0;flex:1}.link>span:nth-child(2) small{display:block;color:var(--muted)}
+.prior .effect{display:block;color:#1b3644;font-size:13px;margin-bottom:6px}
+@media(max-width:440px){.link{gap:5px;padding:9px;align-items:flex-start;flex-wrap:wrap}.link>.pill{width:auto}.link>span:nth-child(2){min-width:110px}}
+details{margin:8px 0 15px;font-size:13px;color:#375369}summary{cursor:pointer;color:#00685b;font-weight:600}
+details p{padding:.7em 0}
+</style>
+</head>
+<body>
+<header>
+<svg width="33" height="33" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M6 7h14l6 6-6 6H6l6-6Z" fill="#83f6c9"/><path d="M10 23l6-6h14l-6 6 6 6H16z" fill="#e2f0ff"/></svg>
+<strong>Case<b>Relay</b></strong><span class="subtitle">Incident knowledge</span>
+<span class="local"><svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="8" width="14" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2M10 11v4"/></svg>Private · offline</span>
+</header>
+<main>
+<section id="run" aria-label="Sync status"></section>
+<div class="controls">
+<label class="search"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13 13 5 5"/></svg><input type="search" id="search" aria-label="Search all records" placeholder="Search names, tables, tickets, SQL or keywords" autocomplete="off" spellcheck="false"></label>
+<div class="filters"><select id="system" aria-label="System"><option value="">All systems</option></select><select id="role" aria-label="Role"><option value="">All roles</option></select><select id="object" aria-label="Table"><option value="">All tables</option></select><button type="button" class="reset" id="reset">Reset</button></div>
+</div>
+<div class="bar"><nav id="kinds" aria-label="Record type"></nav><div id="count" role="status"></div></div>
+<div class="grid"><section id="results" class="panel" aria-label="Results"></section><article id="detail" class="panel" tabindex="-1" aria-label="Record details"></article></div>
+<footer>Verify contact evidence before relying on it. SQL queries are templates and do not grant authorization to execute them.</footer>
+</main>
+<script type="application/json" id="relay-meta">{}</script>
+<script type="application/json" id="kb-data">__DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const payload=$("kb-data").textContent;
+const snapshot = payload.startsWith("[")?JSON.parse(payload):[];
+const meta=JSON.parse($("relay-meta").textContent);let step=meta.demo?1:0;
+let cards,byId,hay;
+const label = s => s ? s.charAt(0).toUpperCase()+s.slice(1) : "";
+const normalize = s => String(s).normalize("NFKC").toLowerCase();
+function setStage(){
+  cards=snapshot.filter(visible).map(c=>{
+    if(!meta.demo||step!==1||!c.previous)return c;
+    return {...c,...c.previous,previous:null};
+  });
+  byId=new Map(cards.map(c=>[c.id,c]));
+  hay = new Map(cards.map(c => [c, normalize(Object.values(c).flat().join(" ")+" "+
+ (c.kind==="contact"?"contact 负责人 联系人 对接人 focal owner "+(c.role==="price"?"pricer pricing 价格 定价人":c.role==="cost"?"成本":"系统"):"")+
+ (c.sql?" sql query table 表名 数据库":""))]));
+}
+setStage();
+const mobile = matchMedia("(max-width:800px)");
+const list = $("results"), detail = $("detail");
+let kind="", matches=[], current=null, historyStack=[], shown=0;
+function add(parent,tag,text,cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent=text;
+  if (cls) el.className=cls;
+  parent.append(el);
+  return el;
+}
+function button(parent,text,cls,fn) {
+  const b=add(parent,"button",text,cls);
+  b.type="button"; b.onclick=fn;
+  return b;
+}
+function badge(parent,c) {
+  if(c.origin&&c.kind==="note"&&c.received)add(parent,"span",c.origin,"pill "+c.origin.toLowerCase());
+  else add(parent,"span",label(c.kind),"pill "+c.kind)
+}
+function visible(c){return !meta.demo||!c.stage||c.stage<=step}
+function runInfo(){
+  const run=$("run");run.replaceChildren();
+  if(!meta.as_of)return;
+  if(meta.demo){
+    add(run,"b",["Explore the resolved cases","Compare an incoming Jira ticket","See how new evidence changes the ranking"][step]);
+    const modes=add(run,"div","","stages");
+    ["1  History","2  New ticket","3  Ticket update"].forEach((t,i)=>{
+      const b=button(modes,t,"",()=>{step=i;setStage();fillFilters();$("reset").click();runInfo()});
+      b.setAttribute("aria-pressed",String(i===step))
+    });
+  }else{
+    add(run,"b","Last successful sync  ·  "+meta.as_of.replace("T"," ").replace("Z"," UTC"));
+    add(run,"span",meta.jira+" Jira issues   ·   "+meta.new+" new   ·   "+meta.revised+" revised   ·   "+meta.removed+" removed");
+  }
+}
+function tags(title,items) {
+  if (!items?.length) return;
+  add(detail,"h2",title);
+  const row=add(detail,"div","","tags");
+  items.forEach(s=>add(row,"span",s,"chip"));
+}
+function show(c,enter=false) {
+  current=c;
+  detail.replaceChildren();
+  document.body.classList.toggle("reading",enter);
+  list.querySelectorAll(".item").forEach(b=>b.setAttribute("aria-current",String(matches[b.dataset.index]===c)));
+  if (!c) {
+    add(detail,"div",cards.length?"Try fewer keywords or reset the filters.":"There are no records to display.","empty");
+    return;
+  }
+  if(historyStack.length || mobile.matches) {
+    button(detail,historyStack.length?"← Previous record":"← Results","reset",()=>{
+      if(historyStack.length) show(historyStack.pop(),true);
+      else {document.body.classList.remove("reading");list.querySelector('[aria-current="true"]')?.focus()}
+    }).id="back";
+  }
+  const top=add(detail,"div","","top");
+  badge(top,c);
+  if(c.system) add(top,"span",c.system,"pill");
+  if(c.date) add(top,"span",c.date,"date");
+  add(detail,"h1",c.title||c.name||c.id);
+  if(c.changed)add(detail,"span",c.source+"   ·   "+label(c.basis),"mini");
+  const fields=[["Person",c.name],["Role",label(c.role)],["Scope",c.scope],["Evidence basis",c.changed?"":c.basis==="explicit"?"Named in source":label(c.basis)],
+    ["Database",c.db || (c.sql?"Unconfirmed":"")],["Statement",c.verb],["Parse",c.kind==="query" && typeof c.complete==="boolean"?(c.complete?"Recognized":"Partial"):""]].filter(f=>f[1]);
+  if(fields.length) {
+    const meta=add(detail,"div","","meta");
+    for(const [key,val] of fields) {
+      const cell=add(meta,"div");
+      add(cell,"small",key);add(cell,"strong",val);
+    }
+  }
+  if(c.basis==="former") add(detail,"p","Historical evidence. The source reports a change in responsibility.","warn");
+  if(c.basis==="action") add(detail,"p","A completed action alone does not establish ownership.","warn");
+  if(c.warning) add(detail,"p",c.warning,"warn");
+  if(c.summary){add(detail,"h2",c.kind==="contact"?"Evidence":"Summary");add(detail,"p",c.summary)}
+  if (c.suggestions) {
+    const prior=c.suggestions.filter(h=>byId.has(h.card));
+    if(c.previous){
+      const old=byId.get(c.previous.suggestions?.[0]?.card),best=byId.get(prior[0]?.card);
+      if(old&&best&&old.id!==best.id){
+        add(detail,"p","The Jira update changed the closest match from "+old.source+" to "+best.source+". Verify the cause before applying a fix.","change");
+      }
+      if(meta.demo&&c.previous.summary){
+        const before=add(detail,"details");
+        add(before,"summary","Read the original ticket description");
+        add(before,"p",c.previous.summary);
+      }
+    }
+    add(detail,"h2","Similar earlier cases  ·  "+prior.length);
+    if(!prior.length)add(detail,"p","No earlier case met the evidence threshold. Check the source before drawing a conclusion.");
+    for(const h of prior){
+      const r=byId.get(h.card);
+      const b=button(detail,"","prior",()=>{historyStack.push(c);show(r,true)});
+      add(b,"strong",r.title);
+      const finding=(r.related||[]).map(i=>byId.get(i)).find(x=>x&&x.source===r.source&&visible(x)&&/· (root cause|resolution|fix|根因|修复)$/i.test(x.title));
+      if(finding)add(b,"span","Reported finding · "+finding.summary,"effect");
+      add(b,"span",label(h.status)+"   ·   "+r.date+"   ·   Shared terms include "+h.matched.join(", "),"explain");
+      if(h.differences.length)for (const d of h.differences)add(b,"span",d.replace("Mechanism terms","Process").replace("Symptom terms","Symptom"),"delta");
+      else add(b,"span","Confirm the same conditions apply before using this example.","mini")
+    }
+  }
+  if (c.tables?.length) {
+    const prefixes=[...new Set(c.tables.filter(v=>v.includes(".")).map(v=>v.split(".").slice(0,-1).join(".")))];
+    if(prefixes.length)tags("Namespace as written",prefixes);
+  }
+  tags("Observed tables",c.tables);
+  tags("Tickets",c.tickets);
+  if(c.sql){add(detail,"h2","SQL template");const sql=add(detail,"pre",c.sql);sql.id="sql";sql.tabIndex=0}
+  const src=add(detail,"div","","source");
+  for(const [key,v] of [["Source",c.source],["Part",c.part],["Line",c.line],["Suggested section",c.path],["Record",c.id]]) {
+    if(v){const row=add(src,"div");add(row,"b",key);add(row,"span",v)}
+  }
+  const links=(c.related||[]).map(id=>byId.get(id)).filter(r=>r && r!==c && visible(r));
+  if(links.length) {
+    add(detail,"h2","Related records");
+    const related=add(detail,"div");related.id="related";
+    for(const r of links){
+      const b=button(related,"","link",()=>{historyStack.push(c);show(r,true)});
+      badge(b,r);const body=add(b,"span");
+      add(body,"strong",r.title||r.name||r.id);
+      const reasons=[];
+      if (c.source===r.source) reasons.push("Same source");
+      for (const t of c.tickets.filter(x=>r.tickets.includes(x))) reasons.push(t);
+      if (c.tables.some(t=>r.tables.includes(t))) reasons.push("Shared table");
+      if (c.sql&&c.sql===r.sql&&c.db===r.db) reasons.push("Same SQL pattern");
+      if (!reasons.length&&c.system===r.system) reasons.push("Same system only");
+      if(reasons.length)add(body,"small",reasons.join(" · "));
+      add(b,"span","→");
+    }
+  }
+  detail.scrollTop=0;
+  if(enter) detail.focus({preventScroll:true});
+}
+function more() {
+  $("more")?.remove();
+  const end=Math.min(matches.length,shown+100);
+  for(;shown<end;shown++){
+    const c=matches[shown];
+    const b=button(list,"","item",()=>{historyStack=[];show(c,true)});
+    b.dataset.index=shown;
+    b.setAttribute("aria-current",String(c===current));
+    const row=add(b,"span","","top");
+    badge(row,c);
+    if(c.system)add(row,"span",c.system,"pill");
+    if(c.date)add(row,"span",c.date,"date");
+    add(b,"strong",c.title||c.name||c.id);
+    const shownHits=c.suggestions;
+    if(shownHits?.length)add(b,"span",shownHits.length+" earlier "+(shownHits.length===1?"case":"cases"),"status");
+    add(b,"span",[c.scope,c.role,c.basis,c.summary||c.source].filter(Boolean).join(" · ").slice(0,180),"excerpt");
+  }
+  if(shown<matches.length)button(list,"Show more results","more",more).id="more";
+}
+function render() {
+  const raw=normalize($("search").value).trim();
+  const route=!/\b(sql|table|query|database)\b/.test(raw)&&/\b(who|contact|focal|owner|pricer)\b|谁|负责人|联系人|对接人|定价人/.test(raw);
+  const words=raw.replace(/(谁负责|找谁|谁|成本|对接人|联系人|负责人|定价人|表名|数据库|价格|系统)/g," $1 ")
+    .split(/[\s?？,，]+/).filter(w=>w&&!/^(who|is|the|for|handles|find|a|person|of|谁负责|谁|找谁)$/.test(w));
+  if(route)words.push("contact");
+  const filtered=cards.filter(c=>visible(c)&&(!route||c.kind==="contact")&&(!$("object").value||c.tables.includes($("object").value))&&(!$("system").value||$("system").value===c.system)&&
+    (!$("role").value||$("role").value===c.role)&&words.every(w=>hay.get(c).includes(w)));
+  const accepts=(key,c)=>!key||(key==="jira"?c.received&&c.origin?.toLowerCase()===key:c.kind===key&&!(key==="note"&&c.received));
+  for(const b of $("kinds").children){
+    b.setAttribute("aria-pressed",String(b.value===kind));
+    b.lastChild.textContent=b.value?filtered.filter(c=>accepts(b.value,c)).length:filtered.length;
+  }
+  matches=filtered.filter(c=>accepts(kind,c));
+  $("count").textContent=matches.length.toLocaleString()+" of "+cards.filter(visible).length.toLocaleString()+" records";
+  list.replaceChildren();list.scrollTop=0;shown=0;historyStack=[];
+  if(matches.length) more();
+  else add(list,"div",cards.length?"No matching records":"No records in this index","empty").id="empty";
+  show(matches[0]);
+}
+for(const [key,title] of [["","All"],...(meta.as_of?[["jira","Jira"]]:[]),["contact","Contacts"],["query","Queries"],["note","Notes"]]){
+  const b=button($("kinds"),title,"",()=>{kind=key;render()});b.value=key;add(b,"span");
+}
+function fillFilters(){
+for(const id of ["object","system","role"])$(id).options.length=1;
+for(const name of [...new Set(cards.flatMap(c=>c.tables))].sort())add($("object"),"option",name).value=name;
+$("object").onchange=render;
+for(const id of ["system","role"]){
+  for(const s of [...new Set(cards.map(c=>c[id]).filter(Boolean))].sort())add($(id),"option",id==="role"?label(s):s).value=s;
+  $(id).onchange=render;
+}
+}
+fillFilters();
+$("search").oninput=render;
+$("reset").onclick=()=>{kind="";$("search").value=$("system").value=$("role").value=$("object").value="";render();$("search").focus()};
+mobile.addEventListener("change",()=>show(current,document.body.classList.contains("reading")));
+runInfo();render();
+</script>
+</body>
+</html>

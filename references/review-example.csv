@@ -1,0 +1,3 @@
+kind,source,part,line,match,day,system,scope,role,name,basis,title,summary,warning,path,tickets,db
+note,OPS-104-cost.txt,file,6,import time,2025-06-05,ERP,MY,,,case evidence,Check release timing,Compare the import time with the last successful release for MY.,Confirm the effective release schedule.,ERP / Component cost / Release timing,OPS-104,
+metadata,OPS-104-release.sql,,,,2025-06-05,ERP,MY,,,,,Compare component and release timestamps.,Fictional example only.,,,demo_catalog

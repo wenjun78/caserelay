@@ -1,0 +1,8 @@
+Title: ERP component cost missing after import
+Date: 2025-06-05
+MY ERP cost owner: Mei Lin
+Symptom: An imported component was absent from the quote at 09:00.
+Root cause: The component arrived after the morning release cutoff.
+Verification: Compare the component import time with the last successful release for MY.
+Database: demo_catalog
+Table: workshop.component_cost

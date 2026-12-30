@@ -1,0 +1,15 @@
+{
+  "profile": "support-demo-replace-before-use",
+  "interval_minutes": 15,
+  "jira": {
+    "kind": "datacenter",
+    "base_url": "https://tracker.example.test/jira",
+    "projects": [
+      "OPS"
+    ],
+    "days": 150,
+    "max_issues": 2000,
+    "include_comments": false,
+    "auth": "managed"
+  }
+}

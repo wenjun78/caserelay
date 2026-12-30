@@ -1,0 +1,6 @@
+Title: PIM pricing question
+Date: 2025-06-04
+PIM pricer: Alex Tan
+Please contact Lina Ray for CRM system support in MY.
+Finding: Cost was present. The price was outside the quote validity window.
+Verification: Compare effective dates before requesting a new price.

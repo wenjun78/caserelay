@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "FireDrill X · Label guide",
+  "description": "Hover over a recognized label or focus it with Tab for a local English and Chinese explanation. Click again to turn off.",
+  "version": "1.0.0",
+  "permissions": ["activeTab", "scripting"],
+  "action": {"default_title": "FireDrill X · Toggle label guide / 开关双语提示"},
+  "background": {"service_worker": "worker.js"},
+  "commands": {
+    "_execute_action": {"suggested_key": {"default": "Alt+Shift+J"}}
+  }
+}

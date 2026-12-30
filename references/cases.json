@@ -1,0 +1,274 @@
+{
+  "R": {
+    "name": "Both reports balance",
+    "brief": "Two reports both total $350.00. An operations lead says two teams were allocated the wrong amounts. The release is on hold.",
+    "sop": "If totals match, release the report.",
+    "menu": {
+      "A": "Reconcile individual lines",
+      "B": "Compare source revisions and refresh times",
+      "C": "Inspect calculation cells",
+      "D": "Check currency and rounding"
+    },
+    "causes": [
+      "The output still uses an older input snapshot.",
+      "Two amount formulas were replaced by constants.",
+      "The export rounded fractional cents."
+    ],
+    "test": "Replace only the input snapshot with revision 2 and recalculate. Leave every formula and literal untouched. Will all output lines now match the source?",
+    "actions": [
+      "Add more decimal places.",
+      "Restore controlled formulas, verify them and reconcile every line.",
+      "Require the approved input revision and reconcile every line before release."
+    ],
+    "checks": "Require the same currency, revision and unique line IDs. Compare each signed difference, the sum of differences and the sum of their absolute values. Hold unexplained differences.",
+    "rounds": [
+      {
+        "clues": {
+          "A": "Source → output in USD. L01 100.00 → 120.00, L02 200.00 → 180.00, L03 50.00 → 50.00. All three IDs are unique. Net difference $0.00. Absolute differences total $40.00.",
+          "B": "The approved source is revision 2 at 09:10. The output workbook still points at revision 1 from 09:00. Each row has quantity 1. Unit prices in revision 1 were 120, 180, 50 and in revision 2 are 100, 200, 50.",
+          "C": "Cells C2, C3 and C4 contain their expected same-row formulas =A2*B2, =A3*B3 and =A4*B4. A is quantity and B is unit price. No constants replaced these formulas.",
+          "D": "Both reports are in USD. No conversion occurs. Every amount is an exact whole dollar."
+        },
+        "state": {
+          "revision": 1,
+          "overrides": {}
+        },
+        "anchors": "ABC",
+        "decisive": "B",
+        "cause": 1,
+        "prediction": "yes",
+        "action": 3,
+        "reason": "The workbook used the earlier values from revision 1. Updating its inputs changes both computed lines to 100 and 200. The $40 is absolute movement, not a $40 net loss.",
+        "regression": "With revision 1 downstream and revision 2 approved, expect a hold despite the matching total. Refresh only inputs and require a match on all three lines."
+      },
+      {
+        "clues": {
+          "A": "Source → output in USD. L01 100.00 → 120.00, L02 200.00 → 180.00, L03 50.00 → 50.00. All three IDs are unique. Net difference $0.00. Absolute differences total $40.00.",
+          "B": "The approved source and the workbook inputs both use revision 2 at 09:10. Each row has quantity 1. Unit prices are 100, 200, 50. The workbook completed recalculation at 09:11.",
+          "C": "Expected C2:C4 to multiply quantity A by price B in each row. C2 contains 120, C3 contains 180 and C4 contains =A4*B4. Workbook history confirms both numeric constants replaced formulas.",
+          "D": "Both reports are in USD. No conversion occurs. Every amount is an exact whole dollar."
+        },
+        "state": {
+          "revision": 2,
+          "overrides": {
+            "L01": 12000,
+            "L02": 18000
+          }
+        },
+        "anchors": "ABC",
+        "decisive": "C",
+        "cause": 2,
+        "prediction": "no",
+        "action": 2,
+        "reason": "Two constant cells ignore the input refresh. Correct inputs alone cannot repair the output. The $40 absolute movement is a redistribution with zero net change.",
+        "regression": "With current inputs, replace the two formulas with 120 and 180. Expect a hold. Restore the two approved formulas in a copy and require 100, 200 and 50."
+      }
+    ]
+  },
+  "P": {
+    "name": "The missing rental promotion",
+    "brief": "A bicycle rental kiosk shows the regular rate alone. A second quote for the same bicycle at the same shop shows a discounted rate as well. The clerk pauses the booking.",
+    "sop": "If a discount is missing, ask the shop to reload all its prices.",
+    "menu": {
+      "A": "Compare booking details",
+      "B": "Inspect the promotion checks",
+      "C": "Check the rate table and eligible channels",
+      "D": "Inspect connection logs"
+    },
+    "causes": [
+      "The rental shop has no promotional rate on file.",
+      "The booking falls outside the promotion dates.",
+      "The kiosk channel is missing from the promotion."
+    ],
+    "test": "Set only the pricing day to Saturday, when the promotion is active. Keep the bicycle, shop and booking channel fixed. Will the promotional price appear?",
+    "actions": [
+      "Verify the channel list with the shop and retest the kiosk and website against the approved offer.",
+      "Reload all rates immediately.",
+      "Test the Friday and Saturday boundary and display the start date alongside the offer."
+    ],
+    "checks": "Match the bicycle and shop. Compare the pricing day with the offer dates, then check the booking channel against the eligible list. Confirm the displayed rate with a test quote.",
+    "rounds": [
+      {
+        "clues": {
+          "A": "Both quotes use a city bicycle at the same kiosk. The failed quote is for Friday. The successful quote is for Saturday.",
+          "B": "The Friday trace ends at the date check. The Saturday trace passes the date check and the channel check, then displays the discount.",
+          "C": "The offer is $18 for a Saturday rental. The kiosk and the website are both eligible channels.",
+          "D": "Both requests completed with HTTP 200. Neither retried or timed out."
+        },
+        "state": {
+          "day": -1,
+          "channel": "KIOSK",
+          "mapped": [
+            "WEB",
+            "KIOSK"
+          ],
+          "price": 1800
+        },
+        "anchors": "ABC",
+        "decisive": "B",
+        "cause": 2,
+        "prediction": "yes",
+        "action": 3,
+        "reason": "The offer applies on Saturday. The kiosk is eligible, so changing only the pricing day to Saturday reveals the $18 rate.",
+        "regression": "Use the same kiosk and bicycle for both dates. Friday should show the regular rate alone. Saturday should also show the $18 promotional price."
+      },
+      {
+        "clues": {
+          "A": "Both quotes are for a Saturday rental of the same city bicycle at the same shop. The discount is missing at the kiosk and visible on the website.",
+          "B": "Both requests pass the date check. The kiosk fails the channel check. The website passes it and displays the promotional rate.",
+          "C": "The $18 offer is active on Saturday. Only the website appears in the list of eligible booking channels.",
+          "D": "Both requests completed with HTTP 200. Neither retried or timed out."
+        },
+        "state": {
+          "day": 0,
+          "channel": "KIOSK",
+          "mapped": [
+            "WEB"
+          ],
+          "price": 1800
+        },
+        "anchors": "ABC",
+        "decisive": "BC",
+        "cause": 3,
+        "prediction": "no",
+        "action": 1,
+        "reason": "Both quotes already use Saturday. Repeating that date leaves the kiosk outside the eligible list. The shop must confirm its intended channels before anyone changes the offer.",
+        "regression": "Compare the kiosk and website on Saturday. Only the website should show the offer with the current list. Add the kiosk in a separate test and verify the $18 rate on both channels."
+      }
+    ]
+  },
+  "C": {
+    "name": "The one-cent order",
+    "brief": "A customer has a $100.00 merchandise basket and a $0.01 coupon. Checkout still charges $5 delivery. The published rule says ‘Orders of $100 or more ship free.’ Support needs a defensible explanation.",
+    "sop": "Verify the minimum order amount.",
+    "menu": {
+      "A": "Check the checkout amounts",
+      "B": "Read the eligibility trace",
+      "C": "Inspect previous controlled checkout results",
+      "D": "Check payer and shipping zone"
+    },
+    "causes": [
+      "The system compares the pre-discount total strictly above $100.",
+      "The system compares the post-discount total at or above $100.",
+      "The address is excluded from free delivery."
+    ],
+    "test": "Remove only the one-cent coupon and keep the basket at $100.00. Will delivery now be free?",
+    "actions": [
+      "Confirm the approved treatment of coupons, then document and test the agreed basis.",
+      "Add the address to a special exception list.",
+      "Escalate the strict comparison at equality and add tests one cent below, at and above the threshold."
+    ],
+    "checks": "Record amounts before and after discounts, eligibility basis, threshold and comparison operator. Confirm the basis with the owner. Test the threshold and its one-cent neighbours.",
+    "rounds": [
+      {
+        "clues": {
+          "A": "Gross merchandise is 10,000 cents. Coupon is 1 cent. Net merchandise is 9,999 cents. No tax or other discount applies.",
+          "B": "Eligibility trace selects NET, compares 9999 >= 10000 and returns false. No other rule suppresses eligibility.",
+          "C": "With zero coupons, historical controls at $99.99, $100.00 and $100.01 recorded charged, free and free delivery respectively.",
+          "D": "The zone qualifies and the payer has no shipping exclusions."
+        },
+        "state": {
+          "gross": 10000,
+          "discount": 1,
+          "threshold": 10000,
+          "basis": "net",
+          "operator": ">="
+        },
+        "anchors": "ABC",
+        "decisive": "B",
+        "cause": 2,
+        "prediction": "yes",
+        "action": 1,
+        "reason": "The system includes equality but uses the net amount. Removing the coupon raises net to the threshold. The policy leaves the discount basis open, so business approval is needed.",
+        "regression": "Owner decision required. At $100 gross with a one-cent coupon, expect free under gross-inclusive or charged under net-inclusive. With no coupon both inclusive options must give free delivery."
+      },
+      {
+        "clues": {
+          "A": "Gross merchandise is 10,000 cents. Coupon is 1 cent. Net merchandise is 9,999 cents. No tax or other discount applies.",
+          "B": "Eligibility trace selects GROSS, compares 10000 > 10000 and returns false. No other rule suppresses eligibility.",
+          "C": "With zero coupons, historical controls at $99.99, $100.00 and $100.01 recorded charged, charged and free delivery respectively.",
+          "D": "The zone qualifies and the payer has no shipping exclusions."
+        },
+        "state": {
+          "gross": 10000,
+          "discount": 1,
+          "threshold": 10000,
+          "basis": "gross",
+          "operator": ">"
+        },
+        "anchors": "ABC",
+        "decisive": "BC",
+        "cause": 1,
+        "prediction": "no",
+        "action": 3,
+        "reason": "The strict comparator excludes equality even without a coupon. The no-discount control violates the inclusive wording regardless of which amount the owner selects.",
+        "regression": "With no coupons, expect charged, free and free at $99.99, $100.00 and $100.01. The observed strict comparison fails the middle check. Confirm the coupon basis separately."
+      }
+    ]
+  },
+  "S": {
+    "name": "Forty records, no laptops",
+    "brief": "The Malaysian catalog received 40 updates on Monday, exactly its usual total. A buyer reports no laptop updates. Investigate before recommending a replay.",
+    "sop": "Release the catalog when the daily total matches.",
+    "menu": {
+      "A": "Run Silence Radar on the closed daily export",
+      "B": "Read the source manifest",
+      "C": "Compare received IDs with assigned categories",
+      "D": "Check the operating calendar"
+    },
+    "causes": [
+      "The publisher sent no laptop records.",
+      "The receiver put the laptop records in the monitor category.",
+      "Laptop messages did not arrive and repeated monitor messages masked the gap."
+    ],
+    "test": "Reclassify the received messages from their original product types with a verified mapping. Keep every received row and do not resend anything. Will this alone restore the correct 12 laptop and 28 monitor updates?",
+    "actions": [
+      "Reconcile unique IDs, recover the missing batch and deduplicate retries in a test copy.",
+      "Approve the export because its grand total matches.",
+      "Validate the category mapping, then reconcile category counts and IDs against the source before release."
+    ],
+    "checks": "Check completeness, operating calendar, distinct IDs and counts by country and category. Investigate any material discrepancy before approval.",
+    "rounds": [
+      {
+        "anchors": "ABC",
+        "decisive": "C",
+        "prediction": "yes",
+        "cause": 2,
+        "action": 3,
+        "state": {
+          "laptop_ids": 12,
+          "monitor_ids": 28,
+          "retries": 0
+        },
+        "clues": {
+          "A": "The completed MY catalog has 0 laptop rows against a median of 12 and 40 monitor rows against 28. The combined total is 40. The previous eight comparable Mondays all had laptop activity.",
+          "B": "The source manifest lists 40 unique IDs, L01–L12 for laptops and M01–M28 for monitors. It records both batches as sent. Sending alone does not prove receipt.",
+          "C": "The receiver has 40 distinct IDs. L01–L12 retain the laptop type in their payload, but their assigned category is monitors. All M01–M28 appear once.",
+          "D": "MY catalog processing was scheduled normally. The recorded maintenance applies only to SG returns."
+        },
+        "reason": "All 40 original IDs reached the receiver. Reclassifying the 12 wrongly assigned laptop rows restores both categories without a resend.",
+        "regression": "Send 12 laptop and 28 monitor IDs, deliberately misclassify the first 12, and expect a hold. Reclassify and require 40 unique IDs split 12 and 28."
+      },
+      {
+        "anchors": "ABC",
+        "decisive": "C",
+        "prediction": "no",
+        "cause": 3,
+        "action": 1,
+        "state": {
+          "laptop_ids": 0,
+          "monitor_ids": 28,
+          "retries": 12
+        },
+        "clues": {
+          "A": "The completed MY catalog has 0 laptop rows against a median of 12 and 40 monitor rows against 28. The combined total is 40. The previous eight comparable Mondays all had laptop activity.",
+          "B": "The source manifest lists 40 unique IDs, L01–L12 for laptops and M01–M28 for monitors. It records both batches as sent. Sending alone does not prove receipt.",
+          "C": "The receiver has 28 distinct IDs. No L IDs arrived. M01–M12 each arrived twice and M13–M28 once. All payloads and assigned categories say monitors.",
+          "D": "MY catalog processing was scheduled normally. The recorded maintenance applies only to SG returns."
+        },
+        "reason": "Only 28 distinct IDs reached the receiver. A mapping change cannot recover missing laptop messages or remove repeated deliveries. The transport failure itself is still unexplained.",
+        "regression": "Omit 12 laptop IDs and repeat 12 monitor IDs. The 40-row export must fail. Restore only the missing IDs and deduplicate repeats in a test copy, then require a 12/28 split."
+      }
+    ]
+  }
+}

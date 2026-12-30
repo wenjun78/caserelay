@@ -1,0 +1,64 @@
+[
+  {
+    "id": "jira:OPS-104",
+    "source": "OPS-104",
+    "title": "ERP component cost missing after import",
+    "when": "2026-05-01T10:00:00Z",
+    "updated": "2026-05-02T10:00:00Z",
+    "status": "resolved",
+    "tickets": [
+      "OPS-104"
+    ],
+    "text": "In SG, the imported component was missing from a quote.\nRoot cause: The import missed the release cutoff.\nVerification: Check the first completed release after the import.\nERP cost owner for SG: Lina Ray\nDatabase: demo_catalog\nTable: workshop.release_log\nSELECT component_id, completed_at FROM workshop.release_log WHERE market = 'SG';"
+  },
+  {
+    "id": "jira:OPS-125",
+    "source": "OPS-125",
+    "title": "ERP component cost missing on a new quote",
+    "when": "2026-05-04T12:00:00Z",
+    "updated": "2026-05-05T10:00:00Z",
+    "status": "resolved",
+    "tickets": [
+      "OPS-125"
+    ],
+    "text": "In MY, one component cost was missing in a quote.\nRoot cause: The component was bundled with another part in the BOM mapping.\nVerification: Check the parent component and bundled cost before requesting a separate price."
+  },
+  {
+    "id": "jira:OPS-128",
+    "source": "OPS-128",
+    "title": "Unable to open the pricing workspace",
+    "when": "2026-05-06T04:00:00Z",
+    "updated": "2026-05-06T12:00:00Z",
+    "status": "resolved",
+    "tickets": [
+      "OPS-128"
+    ],
+    "text": "Root cause: A test user lacked access to a required view.\nVerification: Confirm the account has the approved role."
+  },
+  {
+    "stage": 1,
+    "id": "jira:OPS-143",
+    "source": "OPS-143",
+    "title": "ERP component cost missing after today’s import",
+    "when": "2026-05-12T04:00:00Z",
+    "updated": "2026-05-12T04:00:00Z",
+    "status": "open",
+    "tickets": [
+      "OPS-143"
+    ],
+    "text": "In MY, the component was imported this morning. Its cost is still missing on the quote. Was the release completed?"
+  },
+  {
+    "stage": 2,
+    "id": "jira:OPS-143",
+    "source": "OPS-143",
+    "title": "ERP component cost missing after today’s import",
+    "when": "2026-05-12T04:00:00Z",
+    "updated": "2026-05-12T05:00:00Z",
+    "status": "open",
+    "tickets": [
+      "OPS-143"
+    ],
+    "text": "In MY, a component cost is missing on a quote. The release log confirms the component was included at 11:10.\nThe next check is the parent component in the BOM mapping. Compare the bundled cost with the standalone price.\nERP cost owner for MY: Mei Lin\nVerification: Inspect the parent mapping for this exact configuration."
+  }
+]

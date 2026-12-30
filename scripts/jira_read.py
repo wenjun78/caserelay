@@ -1,0 +1,202 @@
+"""Read-only bounded Jira search. The caller supplies a trusted HTTPS GET transport.
+
+The window is based on "updated" so a reopened old incident re-enters the index.
+A complete, validated set is returned before any records are yielded. Treat the
+result as scoped evidence and replace the previous Jira snapshot atomically.
+"""
+from datetime import datetime, timezone
+import re
+from urllib.parse import urlsplit
+
+_FIELDS = 'summary,description,created,updated,project,status,resolution'
+_PROJECT = re.compile(r'[A-Z][A-Z0-9_]{0,31}')
+_RELEVANT = re.compile(
+    r'(?i)\b(?:root cause|cause|resolved|resolution|fix(?:ed)?|deployed|verified|'
+    r'workaround|confirmed|rollback|validation|reproduced|next check)\b|'
+    r'根因|原因|修复|验证|已解决|排查|复现|处理方法')
+_PAGES = 500
+
+
+def validate(cfg):
+    """Validate the fixed scope before any request. No user-supplied JQL."""
+    if not isinstance(cfg, dict) or cfg.get('kind') not in ('cloud', 'datacenter'):
+        raise ValueError('Select Jira cloud or datacenter.')
+    base = cfg.get('base_url')
+    if (not isinstance(base, str) or len(base) > 500 or
+            not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*/?', base)):
+        raise ValueError('Use the approved HTTPS Jira base URL, with optional context path.')
+    parsed = urlsplit(base)
+    if (not parsed.hostname or parsed.port == 0 or
+            any(p in ('.', '..') for p in parsed.path.split('/')) or
+            any(not label or label.startswith('-') or label.endswith('-')
+                for label in parsed.hostname.split('.'))):
+        raise ValueError('Invalid Jira hostname, port or context path.')
+    projects = cfg.get('projects')
+    if not (isinstance(projects, list) and 1 <= len(projects) <= 20
+            and all(isinstance(p, str) and _PROJECT.fullmatch(p) for p in projects)
+            and len(set(projects)) == len(projects)):
+        raise ValueError('Specify 1 to 20 distinct uppercase Jira project keys.')
+    for name, limit in [('days', 365), ('max_issues', 10000)]:
+        if type(cfg.get(name)) is not int or not 1 <= cfg[name] <= limit:
+            raise ValueError(f'Jira {name} must be an integer from 1 to {limit}.')
+    if type(cfg.get('include_comments', False)) is not bool:
+        raise ValueError('Jira include_comments must be a boolean.')
+
+
+def _utc(value):
+    if not isinstance(value, str):
+        raise ValueError('Missing Jira timestamp.')
+    try:
+        val = re.sub(r'([+-]\d\d)(\d\d)$', r'\1:\2', value)
+        stamp = datetime.fromisoformat(val.removesuffix('Z') + ('+00:00' if val.endswith('Z') else ''))
+        if stamp.tzinfo is None:
+            raise ValueError
+        return stamp.astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    except (ValueError, OverflowError):
+        raise ValueError('Jira timestamp must include an offset.') from None
+
+
+def _plain(value):
+    """Use only body text from ADF. Ignore metadata, link targets, mentions and media."""
+    if value is None:
+        return ''
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict) or value.get('type') != 'doc':
+        raise ValueError('Unexpected Jira text field format.')
+    out = []
+
+    def visit(node, depth):
+        if depth > 40 or not isinstance(node, dict):
+            raise ValueError('Invalid Jira document structure.')
+        typ = node.get('type')
+        if typ == 'text':
+            if not isinstance(node.get('text'), str):
+                raise ValueError('Malformed Jira text node.')
+            out.append(node['text'])
+        elif typ == 'hardBreak':
+            out.append('\n')
+        elif typ in ('mention', 'media', 'mediaSingle', 'mediaGroup', 'inlineCard', 'blockCard'):
+            out.append(' ')
+        else:
+            content = node.get('content', [])
+            if not isinstance(content, list):
+                raise ValueError('Invalid Jira document content.')
+            for child in content:
+                visit(child, depth + 1)
+            if typ in ('paragraph', 'codeBlock', 'heading', 'listItem', 'tableCell', 'blockquote'):
+                out.append('\n')
+
+    visit(value, 0)
+    return ''.join(out).strip()
+
+
+def _comments(bundle):
+    """Optional sample of up to three unrestricted, outcome-related inline comments."""
+    if not isinstance(bundle, dict) or not isinstance(bundle.get('comments'), list):
+        return []
+    captured = []
+    for comment in reversed(bundle['comments']):
+        if (not isinstance(comment, dict) or comment.get('visibility') or
+                comment.get('jsdPublic') is False or comment.get('public') is False):
+            continue
+        body = _plain(comment.get('body'))
+        if body and len(body) <= 1500 and _RELEVANT.search(body):
+            captured.append('Reported in a Jira comment\n' + body)
+            if len(captured) == 3:
+                break
+    return list(reversed(captured))
+
+
+def _record(row, cfg):
+    if not isinstance(row, dict) or not isinstance(row.get('fields'), dict):
+        raise ValueError('Incomplete Jira issue.')
+    f = row['fields']
+    key = row.get('key')
+    if not isinstance(key, str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,31}-[1-9][0-9]*', key):
+        raise ValueError('Missing or malformed Jira issue key.')
+    project = key.split('-', 1)[0]
+    if project not in cfg['projects'] or ('project' in f and (
+            not isinstance(f['project'], dict) or f['project'].get('key') != project)):
+        raise ValueError('Jira returned an issue outside the requested projects.')
+    title = f.get('summary')
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError('Missing Jira issue summary.')
+    status = f.get('status')
+    category = status.get('statusCategory') if isinstance(status, dict) else None
+    category_key = category.get('key') if isinstance(category, dict) else None
+    resolution = f.get('resolution')
+    label = resolution.get('name') if isinstance(resolution, dict) else None
+    # A reopened ticket can retain an old resolution. The current category takes precedence.
+    done = (category_key == 'done') if category_key else bool(label)
+    parts = [_plain(f.get('description'))]
+    if isinstance(label, str) and label:
+        parts.append(('Jira resolution field' if done else 'Prior resolution field on open ticket')
+                     + ' — ' + label)
+    if cfg.get('include_comments'):
+        parts.extend(_comments(f.get('comment')))
+    created, updated = _utc(f.get('created')), _utc(f.get('updated'))
+    if updated < created:
+        raise ValueError('Jira update predates creation.')
+    return {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
+            'text': '\n\n'.join(p for p in parts if p), 'when': created, 'updated': updated,
+            'status': 'resolved' if done else 'open', 'tickets': [key]}
+
+
+def snapshot(cfg, get_json):
+    """Yield at most max_issues records after the last page validates.
+
+    get_json(url, params) must enforce origin, TLS, authentication, no redirects,
+    bounded responses and failure on HTTP errors. It must URL-encode params.
+    """
+    validate(cfg)
+    cloud = cfg['kind'] == 'cloud'
+    endpoint = cfg['base_url'].rstrip('/') + ('/rest/api/3/search/jql' if cloud else '/rest/api/2/search')
+    projects = ', '.join(f'"{p}"' for p in cfg['projects'])
+    jql = f'project IN ({projects}) AND updated >= "-{cfg["days"]}d" ORDER BY created ASC, key ASC'
+    fields = _FIELDS + (',comment' if cfg.get('include_comments') else '')
+    limit = cfg['max_issues']
+    seen_tokens, records = set(), {}
+    token, expected, offset = None, None, 0
+    for _ in range(_PAGES):
+        query = {'jql': jql, 'fields': fields, 'maxResults': min(50, limit)}
+        if not cloud:
+            query['startAt'] = offset
+        elif token:
+            query['nextPageToken'] = token
+        result = get_json(endpoint, query)
+        if (not isinstance(result, dict) or not isinstance(result.get('issues'), list)
+                or result.get('errors') or result.get('errorMessages') or result.get('warningMessages')):
+            raise ValueError('Jira returned an error, warning or incomplete search response.')
+        rows = result['issues']
+        for row in rows:
+            item = _record(row, cfg)
+            if item['id'] in records and (not cloud or item != records[item['id']]):
+                raise ValueError('Jira results shifted during pagination. Retry the full snapshot.')
+            records[item['id']] = item
+            if len(records) > limit:
+                raise ValueError('Jira result exceeds max_issues. Narrow the window or raise the approved cap.')
+        if cloud:
+            token = result.get('nextPageToken')
+            if result.get('isLast') is True and token is None:
+                break
+            if (result.get('isLast', False) is not False or not isinstance(token, str)
+                    or not token.strip() or token in seen_tokens or len(token) > 8192):
+                raise ValueError('Incomplete or repeated Jira Cloud continuation. No snapshot committed.')
+            seen_tokens.add(token)
+        else:
+            total = result.get('total')
+            if (type(total) is not int or total < 0 or type(result.get('startAt')) is not int
+                    or result['startAt'] != offset or (expected is not None and total != expected)):
+                raise ValueError('Missing or inconsistent Jira Data Center pagination.')
+            if total > limit:
+                raise ValueError('Jira result exceeds max_issues. Narrow the window or raise the approved cap.')
+            expected = total
+            offset += len(rows)
+            if offset == total:
+                break
+            if not rows or offset > total:
+                raise ValueError('Incomplete Jira Data Center page.')
+    else:
+        raise ValueError('Jira page safety limit reached. Narrow the window.')
+    yield from records.values()
