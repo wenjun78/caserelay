@@ -176,5 +176,12 @@ def sync(cfg, home, jira_get, now=None):
         db.executemany('INSERT INTO seen VALUES (?,?,?)',
                        [(k, digest, json.dumps(matches[k])) for k, digest in current.items()])
         db.execute('INSERT OR REPLACE INTO checkpoint VALUES(1,?)', (sig,))
-        kb.write_index(view, home / 'CaseRelay.html', True, relay=stats)
+        target = home / 'CaseRelay.html'
+        earlier, log = [], []
+        if target.is_file() and not target.is_symlink():
+            earlier, log = kb.load_index(target), kb.load_changes(target)
+        # The daily log names only records that are still visible. Removed issues are counted.
+        moment = now or datetime.now(timezone.utc)
+        log = kb.track(earlier, log, view, moment.astimezone().date().isoformat(), stamp(moment), 'sync')
+        kb.write_index(view, target, True, relay=stats, changes=log)
     return stats

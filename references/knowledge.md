@@ -15,6 +15,69 @@ python3 scripts/knowledge.py review sample.html "The component arrived after the
 
 In the fictional case OPS-104, the ticket names Mei Lin for ERP cost in MY. Follow its table references to the release query. Check when the import finished in relation to the last release. The final command detects duplicate wording. A different market or version may still justify an exception.
 
+The bundled page holds two days. On 2025-06-12 the note for OPS-125 withdraws that assignment, names Katy Lee and records a second cause for the same symptom. Open **Change log** in the page to see each day.
+
+## Review a note before it is added
+
+The editor compares a draft with the index and reports where it belongs, what it repeats, what it appears to contradict, which conditions are missing and the exact lines to insert. It writes nothing. Every finding is a word-level cue with the source, line and date of the record it was compared with.
+
+```sh
+python3 scripts/knowledge.py build references/knowledge-sample day1.html
+python3 scripts/editor.py day1.html references/proposal-example.txt --wiki references/wiki-example.md
+python3 scripts/editor.py day1.html references/knowledge-update/OPS-125-cost.txt --wiki references/wiki-example.md
+```
+
+The first draft is held. It repeats two statements, says "before" where the record says "after", names a different owner without withdrawing the current one, and gives no check and no ticket. The second draft fixes those points. It is accepted with a patch that puts the case lines in the incident list and the owner lines under Contacts.
+
+| Finding | What the cue compares |
+| --- | --- |
+| Duplicate | The same wording, a near wording, or the same person for the same role, system and scope. |
+| Different value | Two comparable statements with a different time, duration, percentage, amount or object name. Symptoms are excluded, because two incidents can happen at different times. |
+| Opposite term | Comparable statements that differ by a pair such as before and after, or enabled and disabled. |
+| Opposite statement | One statement is negated and the other is not. "Not found" counts as a state, not a negation. |
+| Different owner | An explicit assignment that differs from a current explicit assignment. A draft that also withdraws the earlier name is a handover. |
+| Other cause | An earlier case with a similar symptom and another recorded cause. On the same ticket this is a contradiction. |
+| Conflict on record | The draft repeats one record while another record disagrees with it. The draft is not held. The index already disagrees with itself, so name both records. |
+| Missing | No verification, market, system, symptom, source, date or precondition, or an existing exception that may apply. |
+
+A cue is not a verdict. Paraphrases, implied conditions and tables of values need a reader. Confirm each finding against its source, then decide. Pass the draft as a file, or as `-` to read standard input. Never put note text on a command line.
+
+## Daily change log
+
+Every `build` records what the edition added, changed and removed, filed under the day it ran. `--extend` and `--replace` carry the log forward. The Jira worker keeps the same log in its private dashboard.
+
+```sh
+python3 scripts/knowledge.py build references/knowledge-update day2.html --extend day1.html
+python3 scripts/knowledge.py changes day2.html
+python3 scripts/knowledge.py changes day2.html --since 2025-06-06
+```
+
+- Each day shows the net change. A record that arrives and leaves on the same day is not listed.
+- A changed record lists the fields that differ, such as `summary` or `warning`. A record that returns is marked `restored`.
+- A removed record is counted by type and never named. Earlier days stop naming it too, and report how many of their records are no longer listed.
+- For Jira issues, a change of closest match is recorded as the ticket, the earlier match and the new match.
+- A day lists up to 200 records of each kind and counts the rest. The log keeps 400 days.
+- `--today YYYY-MM-DD` files an edition under another day, for example when rebuilding after midnight.
+
+## Trace a record to its source
+
+```sh
+python3 scripts/knowledge.py source day2.html "OPS-104-cost.txt:5" --root references/knowledge-sample
+python3 scripts/knowledge.py source day2.html "Who handles ERP cost?"
+```
+
+The reference can be a record ID, a source and line, a citation copied from the page, or a question. The answer gives the citation, the wording held in the index and, with `--root`, the original lines around it.
+
+| Status | Meaning |
+| --- | --- |
+| verified | The stored wording is on that line of the original. |
+| located | The line exists. SQL is stored as a template, so compare it with the statement. |
+| differs | The stored wording is not on that line. It may be a reviewer summary, or the source has changed. |
+| changed | The line no longer exists. Review the source and rebuild. |
+| unavailable | The original is not in the folder given. Files outside that folder are never read. |
+| not checked | No folder was given. |
+| in Jira | The record came from a Jira issue. Open the issue by its key. |
+
 ## Build a private reference index
 
 1. Choose one restricted folder for approved sources with the same audience. The builder scans subfolders. Keep original files, review notes, generated reports and application state outside the repository. Remove personal data and secrets before processing. Anyone who can open the HTML can inspect all its records.
@@ -58,7 +121,7 @@ A name in a ticket or a single completed action is insufficient to establish own
 
 - Search by ticket, object or symptom and run a separate contact search. When comparing cases, show up to three matches, the decisive detail and any important differences. If relevant evidence is missing, identify what to check next.
 - For historical SQL, give the observed namespace, object names, statement type, purpose, source and restrictions. Show a database only when the evidence names it. A two-part name may refer to a schema. Keep unknown environments and dynamic statements unresolved. Templates are for review only. CaseRelay never executes them.
-- For a proposed contribution, run `review`. Compare conditions, dates, outcomes, exceptions and proof. Recommend linking the existing explanation, appending an exception, revising a section, creating a section or holding a conflict. Give the proposed wording, missing evidence and related records. Label a wiki location as proposed unless the page has been verified.
+- For a proposed contribution, run the editor described above. Use `review` for a quick check of one sentence. Compare conditions, dates, outcomes, exceptions and proof. Recommend linking the existing explanation, appending an exception, revising a section, creating a section or holding a conflict. Give the proposed wording, missing evidence and related records. Label a wiki location as proposed unless the page has been verified.
 - Local search uses words, technical identifiers and bilingual aliases. Relationships can reflect a shared source, ticket, table, SQL pattern or system. Shared systems alone are weak evidence. Identical SQL patterns can hide different values.
 
 ## Privacy and limitations

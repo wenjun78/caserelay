@@ -1,6 +1,6 @@
 ---
 name: caserelay
-description: CaseRelay compares incoming Jira issues with earlier incidents and reviewed SQL examples, then revises the ranking when a ticket changes. Use with the optional local sync worker or with authorized offline sources. Use for incident triage, similar tickets, system focal people, pricers, cost contacts, database tables, historical SQL, wiki changes, Silence Radar, field labels and scored incident drills. Also trigger for 邮件知识库、历史工单、系统负责人、定价人、成本联系人、历史SQL、知识去重、沉默雷达、标签释义、故障演练、根因诊断 or 一分钱挑战. Separate operational findings from simulations.
+description: CaseRelay keeps incident knowledge accurate as it grows. Before a note is added it reviews the draft against existing records (where it belongs, what it repeats, what it contradicts, which conditions are missing) and drafts the exact edit. It keeps a daily change log and traces any record to its source line. It also compares incoming Jira issues with earlier incidents and reviewed SQL examples, then revises the ranking when a ticket changes. Use with the optional local sync worker or with authorized offline sources. Use for wiki changes, note review, change log, source lookup, incident triage, similar tickets, system focal people, pricers, cost contacts, database tables, historical SQL, Silence Radar, field labels and scored incident drills. Also trigger for 知识审稿、变更日志、来源出处、邮件知识库、历史工单、系统负责人、定价人、成本联系人、历史SQL、知识去重、沉默雷达、标签释义、故障演练、根因诊断 or 一分钱挑战. Separate operational findings from simulations.
 ---
 
 # CaseRelay · 工单接力
@@ -13,7 +13,24 @@ Help a responder verify a diagnosis against past evidence, identify the next che
 - For automatic ingestion, read [setup.md](references/setup.md). Only the separately running local worker can read the configured Jira projects. Never claim live access based on a sample or a saved dashboard.
 - For a new incident, check the timestamp of the most recent successful sync. Find the exact Jira key, compare its current evidence with up to three earlier cases, and explain the strongest overlap and any important differences. If the issue was revised, identify the reported change and why it may affect the diagnosis. Cite the exact source. Choose the next check that best distinguishes likely causes.
 - Keep suggestions and confirmed findings separate. Do not post messages, edit issues, publish wiki content or run SQL. Use only authorized, minimized examples outside a private workspace.
+- For a draft note, a wiki change, “where should this go”, “is this already documented” or “审一下这条知识”, run the editor review below before anything is added.
+- For “what changed”, “change log” or “变更日志”, and for “where is this from”, “show the source” or “来源”, use the change log and source commands below.
 - For “FireDrill X” or “开始演练”, use the original practice mode below.
+
+## Review a note before it is added
+
+1. Save the draft as a UTF-8 `.txt` or `.md` file in a restricted workspace, with the ticket key in the filename. A note can start with `Title:` and `Date: YYYY-MM-DD` and use fields such as `Symptom:`, `Root cause:`, `Verification:`, `Exception:` or `Scope:`. Run `python3 scripts/editor.py INDEX.html DRAFT.txt`. Add `--wiki PAGE.md` when the current page is available as text. Never put note text on a command line.
+2. Report in this order: the verdict, where the note belongs, what it repeats, what it appears to contradict, other causes on record for the same symptom, which conditions are missing, then the proposed edit. For every finding give the source, line and date of the existing record. Quote both sides of a contradiction. Never choose a side. Ask the owner which statement stands, or which condition separates them. When `on_record_conflicts` is not empty, the note repeats one record while another disagrees: say that the records already conflict and cite both.
+3. The cues compare wording. Read the `related` records and add any contradiction or missing condition the cues did not catch. Label each addition as reviewer judgment. Dismiss a cue only with a stated reason.
+4. Present the edit as a diff. Use `edit.patch.diff` when a page was supplied. Otherwise list the `edit.insert` lines under `edit.section`, after the `edit.after` record. On `hold`, show only the lines that are safe to add and state what must be resolved first. On `duplicate`, cite the existing record and propose no edit.
+5. Never publish, edit a wiki or change the index. After approval, the owner adds the note to the approved sources and rebuilds with `--extend`. The change log records the result.
+6. For “show the editor”, use the fictional walkthrough in [knowledge.md](references/knowledge.md). Without Python, apply the same checks manually to the records in the open index and label the review as manual.
+
+## Change log and sources
+
+- For “what changed”, run `python3 scripts/knowledge.py changes INDEX.html`, with `--day YYYY-MM-DD` or `--since YYYY-MM-DD` to narrow it. For each day report the records added and changed with their sources, the number removed and any change of closest match. The log holds net changes for each day and names only records that still exist. Never reconstruct a removed record from memory or from the conversation.
+- For “where is this from”, run `python3 scripts/knowledge.py source INDEX.html REFERENCE`. The reference is a record ID, a source and line such as `OPS-104-cost.txt:5`, a citation copied from the page, or the question itself. Add `--root FOLDER` with the approved source folder to read the original lines. Give the citation and quote the returned lines exactly. State the status when it is `differs`, `changed`, `unavailable` or `not checked`. A Jira record points to its issue key. Never cite from memory.
+- In the HTML index, **Change log** lists each day and every record shows a **Cite as** line.
 
 ## Use operational knowledge
 

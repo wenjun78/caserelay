@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import tempfile
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from contacts import contacts
 from sql_catalog import extract_sql,table_mentions
 
@@ -24,6 +24,10 @@ STOP=set('a an and are as at by can case check do does for from get had has have
 INDEX_FORMAT='<meta name="caserelay-format" content="jira-v1">'
 INDEX_START='<script type="application/json" id="kb-data">'
 INDEX_END='</script>'
+SAMPLE_TITLE='<title>CaseRelay · Synthetic demo</title>'
+CHANGES_START='<script type="application/json" id="kb-changes">'
+LOG_DAYS,LOG_ITEMS,LOG_KEYS=400,200,2000
+SIGNED=('title','summary','warning','basis','system','scope','date','path','name','role','db','sql','tables','tickets')
 
 
 def uniq(items):
@@ -294,7 +298,7 @@ def load_index(path):
     return data
 
 
-def write_index(cards,out,replace,sample=False,relay=None):
+def write_index(cards,out,replace,sample=False,relay=None,changes=None):
     if out.suffix.lower()!='.html':raise ValueError('Use .html for output.')
     if out.exists() and (not replace or out.is_symlink()):raise ValueError('Choose a new output, or --replace for your own generated report.')
     if out.exists():load_index(out)
@@ -304,6 +308,11 @@ def write_index(cards,out,replace,sample=False,relay=None):
     if relay:
         data=json.dumps(relay,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c').replace('>',r'\u003e').replace('&',r'\u0026')
         template=template.replace('id="relay-meta">{}</script>', 'id="relay-meta">'+data+'</script>')
+    if changes:
+        slot=CHANGES_START+'[]'+INDEX_END
+        if template.count(slot)!=1:raise ValueError('Invalid template')
+        data=json.dumps(changes,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c').replace('>',r'\u003e').replace('&',r'\u0026')
+        template=template.replace(slot,CHANGES_START+data+INDEX_END)
     if template.count('__DATA__')!=1:raise ValueError('Invalid template')
     payload=json.dumps(cards,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c').replace('>',r'\u003e').replace('&',r'\u0026')
     tmp=None
@@ -314,6 +323,155 @@ def write_index(cards,out,replace,sample=False,relay=None):
         os.replace(tmp,out)
     finally:
         if tmp and tmp.exists():tmp.unlink()
+
+
+def record_key(c):
+    # A record is identified by where it came from, so reworded evidence counts as a change.
+    slot='issue' if c.get('received') else c.get('name') or (c.get('verb','')+':'+','.join(c['tables']) if c['kind']=='query' else c['title'].rpartition(' · ')[2])
+    return hashlib.sha256(json.dumps([c['kind'],c['source'],c['part'],c['line'],slot],ensure_ascii=False).encode()).hexdigest()[:14]
+
+
+def _signature(c,sources):
+    top=[sources.get(s.get('card'),'') for s in c.get('suggestions') or []]
+    return json.dumps([[c.get(k) for k in SIGNED],top],sort_keys=True,ensure_ascii=False)
+
+
+def load_changes(path):
+    text=path.read_text(encoding='utf-8')
+    if CHANGES_START not in text:return []
+    data=json.loads(text.split(CHANGES_START,1)[1].split(INDEX_END,1)[0])
+    if not isinstance(data,list) or not all(isinstance(e,dict) and isinstance(e.get('day'),str) for e in data):
+        raise ValueError('Invalid change log.')
+    return data
+
+
+def track(before,log,after,day,at,event):
+    """Fold one edition into the daily change log.
+
+    The log keeps net changes for each day. It names only records that still
+    exist. A removed record is counted and its wording is dropped.
+    """
+    date.fromisoformat(day)
+    old={};new={}
+    for c in before:old.setdefault(record_key(c),c)
+    for c in after:new.setdefault(record_key(c),c)
+    was={c['id']:c['source'] for c in before};now={c['id']:c['source'] for c in after}
+    def describe(k,fields=None):
+        c=new[k]
+        d=dict(key=k,id=c['id'],kind=c['kind'],title=scrub(c['title'] or c.get('name',''),120),source=c['source'],line=c['line'])
+        if fields:d['fields']=fields
+        return d
+    added=[k for k in new if k not in old]
+    removed=[k for k in old if k not in new]
+    revised={}
+    moved=[]
+    for k,c in new.items():
+        if k not in old:continue
+        if _signature(old[k],was)!=_signature(c,now):
+            revised[k]=[f for f in SIGNED if old[k].get(f)!=c.get(f)] or ['closest match']
+        if c.get('suggestions') and old[k].get('suggestions'):
+            a=was.get(old[k]['suggestions'][0].get('card'));b=now.get(c['suggestions'][0].get('card'))
+            if a and b and a!=b:moved.append(dict(source=c['source'],was=a,now=b))
+    log=json.loads(json.dumps(log))
+    entry=next((e for e in log if e['day']==day),None)
+    if entry is None and (added or removed or revised or moved):
+        entry=dict(day=day,runs=0,events=[],added=[],changed=[],removed={},removed_keys={},reranked=[],gone=0,more={})
+        log.append(entry)
+    if entry is not None:
+        plus={d['key']:d for d in entry.get('added',[])};edits={d['key']:d for d in entry.get('changed',[])}
+        dropped=dict(entry.get('removed_keys') or {});counts=Counter(entry.get('removed') or {})
+        for k in added:
+            if k in dropped:
+                counts[dropped.pop(k)]-=1
+                edits[k]=describe(k,['restored'])
+            else:plus[k]=describe(k)
+        for k in removed:
+            if k in plus:del plus[k]
+            else:
+                edits.pop(k,None);counts[old[k]['kind']]+=1
+                if len(dropped)<LOG_KEYS:dropped[k]=old[k]['kind']
+        for k,fields in revised.items():
+            if k in plus:plus[k]=describe(k)
+            else:edits[k]=describe(k,uniq(edits.get(k,{}).get('fields',[])+fields))
+        latest={m['source']:m for m in entry.get('reranked',[])}
+        latest.update((m['source'],m) for m in moved)
+        entry.update(added=list(plus.values()),changed=list(edits.values()),removed={k:v for k,v in sorted(counts.items()) if v>0},
+                     removed_keys=dropped,reranked=list(latest.values()),runs=entry.get('runs',0)+1,last=at,
+                     events=uniq(entry.get('events',[])+[event]),totals=dict(sorted(Counter(c['kind'] for c in after).items())))
+    sources=set(now.values())
+    for e in log:
+        if e is not entry:e.pop('removed_keys',None)
+        for name in ('added','changed'):
+            kept=[]
+            for d in e.get(name,[]):
+                c=new.get(d.get('key'))
+                if c:
+                    d.update(id=c['id'],title=scrub(c['title'] or c.get('name',''),120),source=c['source'],line=c['line'])
+                    kept.append(d)
+                else:e['gone']=e.get('gone',0)+1
+            kept.sort(key=lambda d:(d['kind'],d['source'],d['line'],d['key']))
+            if len(kept)>LOG_ITEMS:
+                e.setdefault('more',{})[name]=e.get('more',{}).get(name,0)+len(kept)-LOG_ITEMS
+                kept=kept[:LOG_ITEMS]
+            e[name]=kept
+        e['reranked']=[m for m in e.get('reranked',[]) if {m.get('source'),m.get('was'),m.get('now')}<=sources]
+    log.sort(key=lambda e:e['day'],reverse=True)
+    return log[:LOG_DAYS]
+
+
+def daily(log,day=None,since=None):
+    """Readable view of the change log, newest day first. Internal keys are left out."""
+    for value in (day,since):
+        if value:date.fromisoformat(value)
+    view=[]
+    for e in log:
+        if (day and e['day']!=day) or (since and e['day']<since):continue
+        item={k:e.get(k) for k in ('day','runs','last','events','totals')}
+        for name in ('added','changed'):
+            item[name]=[{k:v for k,v in d.items() if k!='key'} for d in e.get(name,[])]
+        item.update(removed=e.get('removed',{}),reranked=e.get('reranked',[]),no_longer_listed=e.get('gone',0),not_listed=e.get('more',{}))
+        view.append(item)
+    return view
+
+
+def _original(c,root,context):
+    if c['part']!='file':
+        return dict(status='in Jira',note='Open '+c['source']+' in Jira. Line numbers count the lines of the issue text as synced.')
+    if not root:
+        return dict(status='not checked',note='Pass --root with the approved source folder to read the original lines.')
+    root=root.resolve();f=root/c['source']
+    if root not in f.resolve().parents or f.is_symlink() or not f.is_file():
+        return dict(status='unavailable',note='The original file is not in that folder.')
+    line=max(1,c['line']);first=max(1,line-context)
+    try:lines=excerpt(f,'file',first,min(80,line-first+context+1))
+    except ValueError as exc:
+        return dict(status='changed',note='Evidence changed. '+str(exc))
+    probe=' '.join(c['summary'].split())[:80].casefold()
+    if c['kind']=='query':
+        return dict(status='located',note='SQL is stored as a template. Compare it with the statement that starts on this line.',lines=lines)
+    if probe and probe in lines.get(str(line),'').casefold():
+        return dict(status='verified',note='The stored wording is on this line.',lines=lines)
+    return dict(status='differs',note='The stored wording is not on this line. It may be a reviewer summary, or the source has changed. Read the lines shown.',lines=lines)
+
+
+def locate(cards,reference,root=None,context=2,limit=3):
+    """Point to where a record came from: a record ID, a source and line, or a question."""
+    reference=reference.strip()
+    hits=[c for c in cards if c['id']==reference.lower()]
+    # Accepts OPS-104-cost.txt:5, a pasted citation such as "OPS-104-cost.txt, line 5 (2025-06-05)", or #L5.
+    spot=re.fullmatch(r'(.+?)\s*(?:[:#]\s*(?:L|line\s*)?|,?\s+line\s*)(\d+)(?:\s*\([\d-]+\))?',reference,re.I)
+    if not hits and spot:
+        want=spot[1].strip().casefold();n=int(spot[2])
+        same=[c for c in cards if want in (c['source'].casefold(),c['source'].casefold().rpartition('/')[2])]
+        hits=[c for c in same if c['line']==n] or sorted(same,key=lambda c:(abs(c['line']-n),c['line'],c['id']))[:1]
+    if not hits:hits=search(cards,reference,limit)
+    found=[]
+    for c in hits[:limit]:
+        cite=c['source']+(', line '+str(c['line']) if c['line'] else '')+(' ('+c['date']+')' if c['date'] else '')
+        found.append(dict(record=c['id'],title=c['title'],kind=c['kind'],basis=c['basis'],date=c['date'],tickets=c['tickets'],
+                          source=c['source'],part=c['part'],line=c['line'],cite=cite,stored=c['summary'],
+                          original=_original(c,root,context)))
+    return found
 
 
 def main():
@@ -333,6 +491,17 @@ def main():
     read.add_argument('start',type=int)
     read.add_argument('--count',type=int,default=5)
     build.add_argument('--replace',action='store_true')
+    build.add_argument('--today',help='Day to file this edition under in the change log, as YYYY-MM-DD. Defaults to today.')
+    history=cmd.add_parser('changes')
+    history.add_argument('index',type=Path)
+    history.add_argument('--day',help='One day, as YYYY-MM-DD.')
+    history.add_argument('--since',help='That day and later, as YYYY-MM-DD.')
+    origin=cmd.add_parser('source')
+    origin.add_argument('index',type=Path)
+    origin.add_argument('reference',help='A record ID, a source and line such as OPS-104-cost.txt:5, or a question.')
+    origin.add_argument('--root',type=Path,help='Approved source folder, to read the original lines.')
+    origin.add_argument('--context',type=int,default=2,choices=range(0,11))
+    origin.add_argument('--limit',type=int,default=3,choices=range(1,11))
     for name in ('search','review'):
         rank=cmd.add_parser(name)
         rank.add_argument('index',type=Path)
@@ -342,9 +511,13 @@ def main():
     try:
         if a.command=='build':
             cards,report=compile_cards(a.inputs,a.annotations)
+            earlier=[];log=[];newest=max((c['date'] for c in cards),default='')
+            if a.replace and not a.extend and a.output.is_file() and not a.output.is_symlink():
+                earlier=load_index(a.output);log=load_changes(a.output)
             if a.extend:
                 if a.extend.resolve()==a.output.resolve():raise ValueError('Keep the prior index and choose a new file for the merged edition.')
                 prior=load_index(a.extend)
+                earlier=json.loads(json.dumps(prior));log=load_changes(a.extend)
                 existing=defaultdict(set)
                 for c in prior:existing[c['source']].add(c['id'])
                 for c in cards:
@@ -352,8 +525,16 @@ def main():
                         raise ValueError('Source name reused for a different record. Rebuild from the collection or supply a distinct batch folder.')
                 cards=arrange(prior+cards)
                 report['merged_totals']=dict(Counter(c['kind'] for c in cards))
-            demo=(a.inputs.resolve()==(REF/'knowledge-sample').resolve() and not a.annotations and not a.extend)
-            write_index(cards,a.output,a.replace,demo)
+            # Bundled fictional batches only. The second batch extends the first to show a later day.
+            demo=not a.annotations and (a.inputs.resolve()==(REF/'knowledge-sample').resolve() and not a.extend
+                or a.inputs.resolve()==(REF/'knowledge-update').resolve() and bool(a.extend) and SAMPLE_TITLE in a.extend.read_text(encoding='utf-8'))
+            # A demo is dated by its newest fictional record, so that it rebuilds byte for byte.
+            day=a.today or (newest if demo and newest else date.today().isoformat())
+            at=day+'T00:00:00Z' if demo or a.today else datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
+            log=track(earlier,log,cards,day,at,'extend' if a.extend else 'rebuild' if earlier else 'build')
+            write_index(cards,a.output,a.replace,demo,changes=log)
+            today=next((e for e in log if e['day']==day),None)
+            if today:report['change_log']=dict(day=day,added=len(today['added']),changed=len(today['changed']),removed=sum(today['removed'].values()))
             print(json.dumps(report))
         elif a.command=='candidates':
             if a.offset<0:raise ValueError('Use a non-negative offset.')
@@ -361,6 +542,12 @@ def main():
             print(json.dumps(dict(total=len(suggestions),review=suggestions[a.offset:a.offset+40]),ensure_ascii=False,indent=2))
         elif a.command=='excerpt':
             print(json.dumps(excerpt(a.source,a.part,a.start,a.count),ensure_ascii=False,indent=2))
+        elif a.command=='changes':
+            load_index(a.index)
+            print(json.dumps(daily(load_changes(a.index),a.day,a.since),ensure_ascii=False,indent=2))
+        elif a.command=='source':
+            if a.root and not a.root.is_dir():raise ValueError('Supply the approved source folder.')
+            print(json.dumps(locate(load_index(a.index),a.reference,a.root,a.context,a.limit),ensure_ascii=False,indent=2))
         else:
             cards=load_index(a.index)
             hits=search(cards,a.question,a.limit)

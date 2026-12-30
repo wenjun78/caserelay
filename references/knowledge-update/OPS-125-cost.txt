@@ -1,0 +1,7 @@
+Title: ERP component cost missing on a new quote
+Date: 2025-06-12
+Mei Lin is no longer the ERP cost owner for MY.
+MY ERP cost owner: Katy Lee
+Symptom: One component cost was missing from a new quote.
+Root cause: The component was bundled with its parent in the BOM mapping.
+Verification: Compare the bundled cost with the standalone price.

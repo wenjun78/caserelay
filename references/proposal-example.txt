@@ -1,0 +1,7 @@
+Title: ERP component cost missing after import
+Date: 2025-06-12
+MY ERP cost owner: Katy Lee
+Symptom: An imported component was absent from the quote.
+Root cause: The component arrived after the morning release cutoff.
+Root cause: The component arrived before the morning release cutoff and was bundled with its parent in the BOM mapping.
+Workaround: Refresh the quote after the next release.
