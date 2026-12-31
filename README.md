@@ -1,60 +1,105 @@
-# CaseRelay 工单接力
+# CaseRelay · 工单接力
 
-**What should the next analyst learn from a closed ticket?**
+**Three tickets show a blank cost for three different reasons. Which check comes first?**
 
-A blank cost on a quote can mean a release arrived late. It can also mean the parent cost already covers that component. CaseRelay asks which check separates those possibilities before anyone requests a second charge.
+CaseRelay is a bilingual Agent Skill and local workspace for Jira support teams. It finds similar tickets, shows competing explanations and helps the analyst choose the next check. After each sync, CaseRelay drafts wiki updates from eligible resolutions and tests proposed rules against past incidents. A senior reviewer decides which instructions the next analyst sees.
 
-[Download the full Skill](dist/caserelay.zip) · [Try the bilingual ticket desk](references/desk-demo.html) · [Set up a private workspace](references/desk.md)
+[**Download the full Skill**](https://github.com/wenjun78/caserelay/raw/refs/heads/main/dist/caserelay.zip) · [**Try the offline desk**](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/desk-demo.html) · [**Download the review edition**](https://github.com/wenjun78/caserelay/raw/refs/heads/main/dist/caserelay-review.zip) · [中文操作速览](references/desk.md#中文操作速览)
 
-## Take one ticket through the whole process
+[Walkthrough](#follow-one-ticket) · [Architecture](#architecture) · [Ticket desk](#ticket-desk) · [Wiki review](#wiki-review) · [Knowledge and SQL](#knowledge-and-sql) · [Practice tools](#practice-tools) · [Setup](#setup)
 
-1. Open the **Ticket queue** and select **OPS-143**. Ask “Read the attached files.” Compare the screenshot, release email and workbook before deciding whether to add a cost. Compare possible duplicate **OPS-144** with the two older cases. Inspect the suggested assignees, case counts and median ticket times. The analyst chooses the assignee manually in Jira.
-2. Choose **Simulate resolution**. A proposed article appears in **Senior review**. Ask the reviewer to challenge a claim in **Discuss**.
-3. Enter `Add instruction: Verify the configuration date against the release manifest.` and choose **Revise draft**. A reviewer can also edit the wording directly.
-4. Approve the wording and inspect the wiki. The new check remains unpublished. Apply the change separately, then open **OPS-144** and ask what to check next. The newly approved instruction appears with its source and version.
+![CaseRelay investigating OPS-143. The desk lists three earlier causes and checks, a possible duplicate and text from the attached quote screenshot.](assets/screens/investigation.png)
 
-Download the HTML before opening it. The standalone example uses fictional cases and resets on reload. To exercise the real Python workflow on simulated Jira data, run `python3 scripts/desk.py rehearse` in the extracted full package. With an approved profile, the worker automatically refreshes cases and stages new resolution evidence. The private desk retrieves published articles and keeps a daily review log. An authorized AI agent can read a case brief and discuss or revise a proposal. Only the human reviewer can approve and apply it through the desk.
+*Python rehearsal with fictional tickets. [View the complete case](assets/screens/complete-ticket.png) with routing suggestions, email, cost rows and similar tickets.*
 
-## Start from the Jira ticket list
+## Follow one ticket
 
-Search by key, text, label, assignee or filename. Filter by status, sort by priority or update time and open a row to see its evidence. The list retains the filters on return. A reviewer can inspect the cited files while comparing a proposed edit with the previous wiki version.
+Download [the offline desk](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/desk-demo.html) and open it locally. This preset demo resets on reload.
 
-The full worker can read visible Jira attachments on an approved computer. Opt in with `setup --include-attachments`. EML bodies, spreadsheets, Office documents and text use local Python parsers. Screenshots and PDFs need optional local tools. The [file guide](references/attachments.md) covers supported formats, privacy, limits and manual refresh. The offline HTML uses fictional excerpts. No Outlook connection is involved.
+1. **Open OPS-143.** Ask `Read the attached files`. The screenshot shows a blank cost. The email confirms the 11:10 release. The workbook says the parent already includes the component. A separate charge could count it twice.
+2. **Compare OPS-144.** Both reports mention quote `Q-4821` and component `C-018`. Check scope and timing before treating them as duplicates.
+3. **Return to OPS-143** and select **Simulate resolution**. In **Senior review**, enter `Add instruction: Verify the configuration date against the release manifest.` Choose **Revise draft** and inspect the new line.
+4. **Test the handoff.** Approve with a reason. The wiki stays unchanged. Return to **Senior review** and apply the revision. Ask `What should I check first?` on **OPS-144** and look for **OPS-143 v1**.
 
-## Trace a claim back to the discussion
+<details>
+<summary><strong>See the ticket queue and the Chinese pricing directory</strong></summary>
 
-The bilingual desk preserves the source text while switching views. Compare the English original in OPS-143 and the Chinese original in OPS-144. Open **Investigation record** for a reported cause, resolution, verification and selected Jira comments. Follow a source line to inspect the original. Existing Jira labels are shown separately from automatic local suggestions.
+The queue distinguishes labels already in Jira from local suggestions. Search for a filename or filter by assignee, then open a ticket and return without losing the filters.
 
-Open **Pricers** to see the source of each contact, the market and system, and whether they were named directly, referred or superseded. A person handling many tickets is not automatically the pricing owner. The [desk guide](references/desk.md#language-investigation-and-pricing-contacts) describes optional comment import, private label rules and local translation of live tickets.
+![Seven fictional issues showing status, priority, assignee, timestamps, labels and file counts](assets/screens/ticket-queue.png)
 
-## Would you publish this rule?
+The **Pricers** directory separates recorded pricing contacts, referrals and former owners. Open a contact’s evidence to check the original wording.
 
-> Always request a separate price when a component cost is blank.
+![Chinese pricing directory with system and market filters, dates and supporting ticket counts](assets/screens/pricers-zh.png)
 
-The review edition uses this example to test whether a proposed rule covers both explanations for the same symptom.
+</details>
 
-CaseRelay checks draft guidance against earlier incidents, shows the counterexamples and prepares an exact edit. A human reviews the wording and the sources. Approval alone leaves the page untouched. Applying the approved edit creates a new version of a private local page.
+## Architecture
 
-[Review edition ZIP](dist/caserelay-review.zip) · [Offline English and Chinese demo](references/review-demo.html) · [Human review guide](references/review.md) · [Full toolkit ZIP](dist/caserelay.zip)
+![Read-only Jira sync supplies the local case index and analyst desk. A resolved case produces a draft. A senior reviewer edits, approves and applies it to the private wiki. The desk retrieves applicable instructions for later cases.](assets/architecture.svg)
 
-![A proposed blanket pricing rule is held against two fictional incidents.](assets/review.png)
+| Component | What it does |
+| --- | --- |
+| [Jira sync](references/setup.md) | Reads scoped Jira Cloud or Data Center projects. A failed search preserves the last complete snapshot. |
+| [Case index](scripts/relay_core.py) | Combines ticket fields, optional excerpts and reviewed references into a searchable `CaseRelay.html`. A SQLite checkpoint tracks changes. |
+| [Matching](scripts/guide.py) | [Ranks earlier cases](scripts/similarity.py) by wording, identifiers and bilingual aliases. The desk searches for applicable guidance separately, even when its source falls outside the top three matches. |
+| [Wiki register](scripts/learning.py) | Stores current drafts, reviewer feedback, decisions and applied page versions in `wiki.sqlite3`. |
+| [Agent Skill](SKILL.md) | Supports case briefs, questions and suggested edits. The desk can also answer common questions locally using rules. |
 
-## Try the decision
+**How it learns.** The next matching ticket retrieves applied instructions with their source and version. No model training is involved. Jira stays read-only and the wiki lives locally, with no Confluence write access.
 
-Download `review-demo.html` and open it locally. Check the two cited sources. Request changes or approve the conditional rewrite. Compare the wiki before and after the separate application step. The browser demonstration uses preset examples. Reloading clears its decisions.
+## Ticket desk
 
-For the real editor, Python 3.10+ with SQLite is sufficient. Run from the repository or either extracted package.
+| Analyst task | What CaseRelay shows |
+| --- | --- |
+| [Ticket queue](references/desk.md#ticket-list-and-attachments) | Find tickets by key, text, label, assignee or filename. Sort, filter and page through results. Follow configured links back to Jira. |
+| [Case matching](references/desk.md#what-the-team-can-rely-on) | Review possible duplicates and ranked historical matches. For competing causes, the Python desk shows up to three unreviewed leads with their checks. It lists approved guidance separately. |
+| [Root cause](scripts/investigation.py) | Trace the reported cause, resolution and verification to dated excerpts. Check comment coverage and original wording before drafting a closure note. |
+| [Attachments](references/attachments.md) | Cite OCR lines, EML body text, PDF pages, Office paragraphs, slides, cells, CSV rows or JSON paths. Check read status for each Jira file or approved local upload. |
+| [Routing](scripts/routing.py) | Compare prior handlers by case count, supporting tickets, timed sample size and median logged or elapsed **issue** time. The analyst assigns manually in Jira. |
+| [Auto-labels](references/desk.md#local-label-rules) | See automatic local suggestions, their evidence and existing Jira labels side by side. [Private rules](references/labels.example.json) support required terms, alternatives, exclusions and groups. Ambiguous groups need review. |
+| [Pricers](references/desk.md#language-investigation-and-pricing-contacts) | Filter pricing contacts by system or market. Check roles, dates, ticket counts and source lines independently of assignment history. |
+| [English / 中文](references/desk.md#language-investigation-and-pricing-contacts) | Selecting the source language restores the original. Demos include translations. Translating other free text needs a configured local model. Approval uses the original draft. |
+| [Ask an agent](references/desk.md#agent-assisted-discussion) | Ask for the next check, report a finding and narrow the possible causes. **Copy agent prompt** previews the evidence and analyst notes for an approved AI host. Nothing is sent automatically. |
+
+<details>
+<summary><strong>Questions to try in the desk</strong></summary>
+
+- “What should I check first?”
+- “Who handled this?”
+- “Show comments for OPS-125.”
+- “定价人是谁？”
+- “截图中显示了什么？”
+
+For an approved local profile, use `python3 scripts/desk.py brief OPS-143` with a visible ticket key. Run `python3 scripts/desk.py pricers` to list pricing contacts with evidence.
+
+</details>
+
+## Wiki review
+
+> **Proposed rule** · Always request a separate price when a component cost is blank.
+
+[OPS-104](references/knowledge-sample/OPS-104-cost.txt#L5-L6) missed the release cutoff. [OPS-125](references/knowledge-update/OPS-125-cost.txt#L6-L7) already included the cost in the parent. The editor puts the rule on hold and cites both checks.
+
+> **Proposed revision** · Request a separate price only after confirming the release and excluding bundled cost.
+
+![A senior reviewer asks for a configuration-date check. Revision 2 shows the new instruction, supporting evidence and separate decision controls.](assets/screens/senior-review.png)
+
+- **Draft.** The [editor](references/knowledge.md#review-a-note-before-it-is-added) suggests a section and an exact patch. It flags repetition, conflicting values, missing conditions, scope differences and counterexamples.
+- **Review.** Matching relies on wording. A senior checks paraphrases and exceptions, then can discuss the draft, request changes, edit it directly or reject it. An authorized agent can reply or suggest changes. The reviewer approves and then applies the exact revision.
+- **Recheck.** Each sync retests pending, held and approved drafts. A new conflict can withdraw approval. Changes to an applied page’s source or recorded dependencies suspend it for review. Reopening or losing access to the source withdraws its guidance on the next successful sync.
+
+<details>
+<summary><strong>Reproduce the rule check in pricing and warehousing</strong></summary>
+
+Run these previews from either extracted package. Both broad drafts return `hold`. Both conditional drafts return `merge`, a placement recommendation. The previews leave the wiki unchanged.
 
 ```sh
 python3 scripts/editor.py references/knowledge-demo.html references/draft-broad.txt --wiki references/wiki-example.md
 python3 scripts/editor.py references/knowledge-demo.html references/draft-scoped.txt --wiki references/wiki-example.md
 ```
 
-The first review should cite OPS-104 line 5 and OPS-125 line 6 and hold the draft. The second review should propose inserting a conditional rule. Neither command writes a page. [Stage a proposal, make a decision and inspect the full version history](references/review.md#work-through-one-real-local-approval).
-
-## Try it on another subject
-
-The counterexamples are the cases on record, so the check is not written for pricing. Two fictional warehouse cases share one symptom. One records a carrier outage and the other a stock count.
+In the warehouse example, “restart whenever orders stall” overlooks a [carrier outage](references/warehouse-sample/OPS-801-queue.txt#L4-L5) and a [stock count](references/warehouse-sample/OPS-802-queue.txt#L4-L6). In that fictional warehouse, a restart during the count discards it.
 
 ```sh
 python3 scripts/knowledge.py build references/warehouse-sample warehouse.html
@@ -62,48 +107,116 @@ python3 scripts/editor.py warehouse.html references/draft-warehouse-broad.txt
 python3 scripts/editor.py warehouse.html references/draft-warehouse-scoped.txt
 ```
 
-“Whenever orders are stuck in the shipping queue, restart the sync service” is held. The review cites line 4 of OPS-801 and of OPS-802 and gives the check recorded for each cause. The second draft restarts only after confirming that no stock count is open and the carrier label service is up. It is proposed as an edit. The [review guide](references/review.md#the-same-check-on-another-subject) lists what is held and what is not.
+[Try the offline review](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/review-demo.html) or [walk through a local approval](references/review.md#work-through-one-real-local-approval).
 
-Similar tickets, possible duplicates and suggested assignees are found on any subject. A built-in word list for pricing adds weight and is no longer required.
+</details>
 
-The ticket desk uses the same records to guide the next case. When earlier tickets record several causes for a symptom, an open ticket lists each one as a lead with its recorded check, in place of pointing at one earlier ticket. An approved page reaches a new ticket with the same symptom in any subject, however many tickets came between. Run `python3 scripts/desk.py rehearse` to see the leads on fictional tickets.
+## Knowledge and SQL
 
-## What can change?
+[Open the sample index](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/knowledge-demo.html) · [Replay a changed match](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/CaseRelay_Demo.html) · [Build a private index](references/knowledge.md#build-a-private-reference-index)
 
-| Action | Effect |
+| Question | Where to look |
 | --- | --- |
-| Read an incident or refresh an index | New evidence enters a separate searchable collection. |
-| Submit a draft | The reviewer sees gaps, sources, scope differences and an edit if ready. The page stays unchanged. |
-| Return or reject | The proposal cannot be applied. A revision needs its own decision. |
-| Approve | A named local reviewer confirms the exact diff and records a reason. The page stays unchanged. |
-| Apply | A second explicit confirmation creates a local page version. Changed inputs or a competing edit invalidate approval. |
-| Check history | Read daily evidence changes separately from decisions, reasons and the exact applied diff. |
+| Who owns this system, price or cost? | [Contact evidence](references/knowledge.md#reviewed-notes) distinguishes named owners, referrals, one-off actions and former roles. Check dates and conflicting assignments. |
+| Which query did the team use? | The [SQL catalog](scripts/sql_catalog.py) links tickets, statements, tables, query patterns and explicit database names. [See the release join](references/knowledge-sample/OPS-104-release.sql). CaseRelay never runs SQL. |
+| Where did this claim come from? | [Look up a source](references/knowledge.md#trace-a-record-to-its-source) by question, ID or citation. Verify stored wording against the original line and its context. |
+| What changed today? | The [evidence log](references/knowledge.md#daily-change-log) tracks additions, edits, restorations and changed matches. Removed records are counted without names. [Decision history](references/review.md#evidence-sources-and-the-daily-log) records who changed each version and why. |
+| Where should a new note go? | Build or extend a private index from text, Markdown and SQL. Verify annotations against source lines, inspect related records and use the [standalone register](references/review.md) to review, search or export versioned Markdown. |
 
-The editor combines bilingual vocabulary, scope and value checks, and a check of every rule against the causes recorded for the same symptom. Late releases and bundled cost keep their own detailed explanations. The editor compares wording within one language, not meaning. It can miss paraphrases, incomplete sources and unfamiliar policy exceptions. A reviewer must confirm the evidence. Source verification compares the complete wording on the cited line. It cannot determine whether a policy is still in force.
+<details>
+<summary><strong>Try a SQL search, verify a citation and inspect a day of changes</strong></summary>
 
-## Choose a package
+![CaseRelay replay showing the closest historical ticket change after a release log becomes available](assets/overview.png)
 
-- **Review edition** focuses on one job, reviewing a proposed change. It includes the offline exercise, local review register, sample evidence and tests. It needs no token, background service, network access or browser extension.
-- **Full toolkit** includes the [ticket desk, wiki and senior feedback](references/desk.md) plus a [read-only Jira worker](references/setup.md) for Jira Cloud or Data Center, [case matching and reviewed SQL](references/knowledge.md), [incident practice](references/demo.html), [Silence Radar](references/radar.md) and an optional [field helper](scripts/label-helper/usage.md). [Replay a ranking change](references/CaseRelay_Demo.html) using fictional cases. A running worker and approved configuration are required for live reads. Sync never approves guidance.
+```sh
+python3 scripts/knowledge.py search references/knowledge-demo.html "workshop.component_cost SQL"
+python3 scripts/knowledge.py source references/knowledge-demo.html "OPS-104-cost.txt:5" --root references/knowledge-sample
+python3 scripts/knowledge.py changes references/knowledge-demo.html --day 2025-06-12
+```
 
-With the full toolkit, an authorized reviewer can search incident notes for contacts, pricing roles or table references. A referral alone does not establish current responsibility. Historical SQL is for inspection only. The tools never execute it or modify Jira or Confluence. Learning means retrieving human-reviewed local pages, with no model training or mailbox connection.
+The source check verifies the wording at line 5. The analyst still needs to confirm that the cutoff applies to the current market and date.
 
-## Local operation and testing
+</details>
 
-Keep real evidence, credentials, generated pages and decision registers outside the repository. HTML indexes contain readable excerpts. The SQLite register retains approved versions and local review history. Restrict access and follow the same retention requirements as the underlying page. For independent oversight, keep the register under a separate human account and give the agent only redacted evidence and a draft folder. The tool cannot protect against someone with direct database write access.
+## Practice tools
+
+**Expected 40 updates. Received 40. Would the team notice a silent category?** In the [Silence Radar exercise](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/demo.html), laptops drop from a median of 12 to zero while monitors rise from 28 to 40.
+
+| Tool in the full package | What to try |
+| --- | --- |
+| [Silence Radar](references/radar.md) | Check CSV counts by feed, country and category against eight matching weekdays. Separate silence from missing data, scheduled pauses and insufficient history. |
+| [FireDrill X](SKILL.md#start-a-practice-session) | Play eight cases in four pairs covering feeds, reconciliation, pricing and coupons. Score evidence, diagnosis, prediction and prevention out of 100. The agent’s debrief includes a handover, SOP edit and regression case. |
+| [OneCent](SKILL.md#one-cent-check) | Test a one-cent coupon at the free-delivery threshold. Gross and discounted amounts produce opposite decisions. |
+| [Report reconciliation](references/evidence.md#when-the-learner-asks-to-compare-report-lines) | Match CSV rows by line ID. Flag duplicates, missing rows and invalid amounts. Both sample reports total 350, yet one line gained 20 and another lost 20. |
+| [Formula checks](references/evidence.md#when-the-learner-asks-to-inspect-formulas) | Compare exported formulas with a trusted baseline to flag constants, changed references, errors and missing formulas. The workbook stays untouched. |
+| [Ticket Coach](references/author.md) | Turn an incomplete ticket into a clear report and ask the one question that would change the decision. |
+| [Ticket Alchemist](references/author.md) | Group solved cases by verified cause and create reusable practice cards with clues, decisions and debriefs. |
+| [SOP Test Pilot](references/author.md) | Walk through a procedure as a new hire, locate the first ambiguous step and propose a rewrite. These three agent-led exercises start unscored. |
+| [Bilingual field helper](scripts/label-helper/usage.md) | Explore 66 terms by search, hover, focus or tap. An optional extension explains matching labels on an approved browser tab. |
+
+<details>
+<summary><strong>See the drill and run the sample checks</strong></summary>
+
+![Silence Radar shows the normal total of 40 beside a silent laptop category and a choice of evidence to inspect.](assets/screens/silence-radar.png)
+
+```sh
+python3 scripts/radar.py references/radar-example.csv --as-of 2025-06-30
+python3 scripts/evidence.py diff references/source.csv references/downstream.csv
+python3 scripts/evidence.py formulas references/formula-cells.csv
+python3 scripts/drill.py boundary --threshold 10000
+python3 scripts/drill.py play S --rounds 1
+```
+
+The last command starts an interactive round. Substitute `R`, `P` or `C` for reconciliation, pricing or coupon policy.
+
+</details>
+
+## Setup
+
+| Choose | Includes | First step |
+| --- | --- | --- |
+| [Full Skill](dist/caserelay.zip) | Jira worker, ticket desk, wiki, knowledge tools, both review workflows and practice tools | Extract the ZIP and run `python3 scripts/desk.py rehearse` to open a temporary local desk with fictional issues. |
+| [Review edition](dist/caserelay-review.zip) | Standalone proposal review, source checks, local register and sample cases | Open `references/review-demo.html` or run the [editor examples](#wiki-review). |
+
+Import either ZIP into a compatible agent host or run the commands from its extracted folder. Both packages include `SKILL.md` at the root. Local commands use Python 3.10+ with SQLite. On Windows substitute `py -3` for `python3`. The HTML demos are scripted. The Python rehearsal runs the matching and review code.
+
+### Connect Jira
+
+Use a company-approved computer and start with a permitted test project. Follow the [access and profile guide](references/setup.md) before connecting. Importing the Skill alone does not start the worker.
+
+```sh
+python3 scripts/caserelay.py setup
+python3 scripts/caserelay.py check
+python3 scripts/caserelay.py once
+python3 scripts/desk.py serve
+```
+
+- **Recurring sync.** Run `python3 scripts/caserelay.py watch` in a second terminal. By default, the worker looks back 150 days and waits 15 minutes between syncs. Check the last successful timestamp before acting.
+- **Permissions.** Comments and attachments are off by default. Add `--include-comments` or `--include-attachments` at setup when authorized. Set `include_routing` to `false` before the first sync to omit handler and timing data. See the [example profile](references/config.example.json).
+- **File readers.** Use `serve --live-files` to refresh files on an opted-in profile. Image OCR needs Pillow and Tesseract. PDF text needs Poppler, with Tesseract for scans. [Read the limits](references/attachments.md#format-coverage) and verify critical values against the original. EML reading requires no Outlook connection.
+- **Human oversight.** [Register senior reviewers](references/desk.md#register-senior-reviewers) separately from agent accounts. A reviewer runs `python3 scripts/desk.py serve --review`. The [agent commands](references/desk.md#agent-assisted-discussion) support case briefs, questions, the review inbox, replies and suggested revisions.
+- **Storage.** Protect private profiles, credentials, excerpts and both SQLite databases outside the repository. Local roles depend on filesystem permissions. Jira-backed pages follow the sync window. The standalone Markdown register has its own history.
+
+### Verification
+
+The full package has **303 tests** and the review edition has **45**. The suites use fictional inputs and simulated Jira responses. Test the intended Jira permissions, attachment visibility and agent host separately.
 
 ```sh
 python3 scripts/run_tests.py
-python3 scripts/selftest.py
-python3 tools/package.py
 ```
 
-Run the first command in either package, the second with the full toolkit and the third in a repository checkout. Tests use fictional inputs and simulated Jira responses. Validate any live deployment in its intended environment.
+The full package also includes `python3 scripts/selftest.py` for drill scoring, radar scenarios and glossary checks.
 
-Optional interface checks use Node.js 18+ and a simulated DOM. Run these after packaging. The last check starts a temporary loopback desk and exercises both analyst and reviewer roles.
+<details>
+<summary><strong>Rebuild both ZIPs and exercise the desk from a repository checkout</strong></summary>
+
+The interface checks use Node.js 18+ and a simulated DOM. The final command runs a temporary local server for both analyst and reviewer sessions.
 
 ```sh
+python3 tools/package.py
 node tools/test-ui.js
 node tools/queue-test.js
 python3 tools/test_live_desk.py
 ```
+
+</details>
