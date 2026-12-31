@@ -5,6 +5,7 @@ A complete, validated set is returned before any records are yielded. Treat the
 result as scoped evidence and replace the previous Jira snapshot atomically.
 """
 from datetime import datetime, timezone
+from hashlib import sha256
 import re
 from urllib.parse import urlsplit
 
@@ -39,6 +40,8 @@ def validate(cfg):
     for name, limit in [('days', 365), ('max_issues', 10000)]:
         if type(cfg.get(name)) is not int or not 1 <= cfg[name] <= limit:
             raise ValueError(f'Jira {name} must be an integer from 1 to {limit}.')
+    if type(cfg.get('include_routing', True)) is not bool:
+        raise ValueError('Jira include_routing must be a boolean.')
     if type(cfg.get('include_comments', False)) is not bool:
         raise ValueError('Jira include_comments must be a boolean.')
 
@@ -108,6 +111,53 @@ def _comments(bundle):
     return list(reversed(captured))
 
 
+def _excluded(label):
+    """Administrative closure is not evidence of a successful fix."""
+    return isinstance(label, str) and label.strip().casefold() in {
+        'duplicate', 'cancelled', 'canceled', 'invalid', 'rejected', 'declined',
+        "won’t fix", "won't fix", 'wont fix', "won't do", "won’t do", 'wont do',
+        'cannot reproduce', 'could not reproduce', 'not a bug', 'not an issue',
+        '重复', '重复问题', '重复工单', '取消', '已取消', '拒绝', '无效', '不予处理', '无法复现'}
+
+
+def _routing(fields, created, updated, excluded):
+    """Collect eligible assignee display names and issue-level durations only."""
+    out = {}
+    if excluded:
+        out['exclude'] = True
+    seconds = fields.get('timespent')
+    if type(seconds) is int and 0 < seconds < 2**53:
+        out['work_hours'] = seconds / 3600
+    if fields.get('resolutiondate') is not None:
+        try:
+            ended = _utc(fields['resolutiondate'])
+            if not created <= ended <= updated:
+                raise ValueError
+            start, end = [datetime.fromisoformat(d.replace('Z', '+00:00')) for d in (created, ended)]
+            out.update(ended=ended, elapsed_hours=(end - start).total_seconds()/3600)
+        except ValueError:
+            # Never estimate elapsed time from the last update or rely on an invalid date.
+            out['exclude'] = True
+    person = fields.get('assignee')
+    if (not isinstance(person, dict) or person.get('active', True) is not True or
+            person.get('accountType', 'atlassian') != 'atlassian'):
+        return out
+    name = person.get('displayName')
+    if not isinstance(name, str):
+        return out
+    name = ' '.join(name.split())
+    ids = [person.get(k) for k in ('accountId', 'key', 'name')]
+    ids = [value.strip() for value in ids if isinstance(value, str) and value.strip()]
+    if (not ids or not name or len(name) > 90 or not any(c.isalpha() for c in name)
+            or any(not (c.isalpha() or c in " .,-’'·|()") for c in name)
+            or name.casefold() in {value.casefold() for value in ids}
+            or re.search(r'(?i)\b(?:bot|inactive|deleted|former user|unassigned|automation|anonymous)\b', name)):
+        return out
+    # Group in memory without passing through usernames, email addresses or raw API identities.
+    out.update(name=name, identity=sha256(ids[0].encode('utf-8')).hexdigest())
+    return out
+
+
 def _record(row, cfg):
     if not isinstance(row, dict) or not isinstance(row.get('fields'), dict):
         raise ValueError('Incomplete Jira issue.')
@@ -138,9 +188,15 @@ def _record(row, cfg):
     created, updated = _utc(f.get('created')), _utc(f.get('updated'))
     if updated < created:
         raise ValueError('Jira update predates creation.')
-    return {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
-            'text': '\n\n'.join(p for p in parts if p), 'when': created, 'updated': updated,
-            'status': 'resolved' if done else 'open', 'tickets': [key]}
+    record = {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
+              'text': '\n\n'.join(p for p in parts if p), 'when': created, 'updated': updated,
+              'status': 'resolved' if done else 'open', 'tickets': [key]}
+    excluded = done and (_excluded(label) or _excluded(status.get('name') if isinstance(status, dict) else None))
+    if excluded:
+        record['excluded_resolution'] = True
+    if cfg.get('include_routing', True):
+        record['routing'] = _routing(f, created, updated, excluded) if done else {}
+    return record
 
 
 def snapshot(cfg, get_json):
@@ -155,6 +211,8 @@ def snapshot(cfg, get_json):
     projects = ', '.join(f'"{p}"' for p in cfg['projects'])
     jql = f'project IN ({projects}) AND updated >= "-{cfg["days"]}d" ORDER BY created ASC, key ASC'
     fields = _FIELDS + (',comment' if cfg.get('include_comments') else '')
+    if cfg.get('include_routing', True):
+        fields += ',assignee,timespent,resolutiondate'
     limit = cfg['max_issues']
     seen_tokens, records = set(), {}
     token, expected, offset = None, None, 0

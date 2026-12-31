@@ -1,10 +1,25 @@
 # CaseRelay 工单接力
 
-**Would you publish this rule?**
+**What should the next analyst learn from a closed ticket?**
+
+A blank cost on a quote can mean a release arrived late. It can also mean the parent cost already covers that component. CaseRelay asks which check separates those possibilities before anyone requests a second charge.
+
+[Download the full Skill](dist/caserelay.zip) · [Try the bilingual ticket desk](references/desk-demo.html) · [Set up a private workspace](references/desk.md)
+
+## Take one ticket through the whole process
+
+1. Open **OPS-143** in the offline desk. Compare possible duplicate **OPS-144** with the two older cases. Inspect the suggested assignees, case counts and median ticket times. The analyst chooses the assignee manually in Jira.
+2. Choose **Simulate resolution**. A proposed article appears in **Senior review**. Ask the reviewer to challenge a claim in **Discuss**.
+3. Enter `Add instruction: Verify the configuration date against the release manifest.` and choose **Revise draft**. A reviewer can also edit the wording directly.
+4. Approve the wording and inspect the wiki. The new check remains unpublished. Apply the change separately, then open **OPS-144** and ask what to check next. The newly approved instruction appears with its source and version.
+
+Download the HTML before opening it. The standalone example uses fictional cases and resets on reload. To exercise the real Python workflow on simulated Jira data, run `python3 scripts/desk.py rehearse` in the extracted full package. With an approved profile, the worker automatically refreshes cases and stages new resolution evidence. The private desk retrieves published articles and keeps a daily review log. An authorized AI agent can read a case brief and discuss or revise a proposal. Only the human reviewer can approve and apply it through the desk.
+
+## Would you publish this rule?
 
 > Always request a separate price when a component cost is blank.
 
-One quote missed the release cutoff. Another already included the cost in its parent assembly. The same instruction could waste an escalation in the first case and count a cost twice in the second.
+The review edition uses this example to test whether a proposed rule covers both explanations for the same symptom.
 
 CaseRelay checks draft guidance against earlier incidents, shows the counterexamples and prepares an exact edit. A human reviews the wording and the sources. Approval alone leaves the page untouched. Applying the approved edit creates a new version of a private local page.
 
@@ -41,9 +56,9 @@ The editor combines bilingual vocabulary, scope and value checks, and specific t
 ## Choose a package
 
 - **Review edition** focuses on one job, reviewing a proposed change. It includes the offline exercise, local review register, sample evidence and tests. It needs no token, background service, network access or browser extension.
-- **Full toolkit** adds a [read-only Jira worker](references/setup.md) for Jira Cloud or Data Center, [case matching and reviewed SQL](references/knowledge.md), [incident practice](references/demo.html), [Silence Radar](references/radar.md) and an optional [field helper](scripts/label-helper/usage.md). [Replay a ranking change](references/CaseRelay_Demo.html) using fictional cases. A running worker and approved configuration are required for live reads. Sync never approves guidance.
+- **Full toolkit** includes the [ticket desk, wiki and senior feedback](references/desk.md) plus a [read-only Jira worker](references/setup.md) for Jira Cloud or Data Center, [case matching and reviewed SQL](references/knowledge.md), [incident practice](references/demo.html), [Silence Radar](references/radar.md) and an optional [field helper](scripts/label-helper/usage.md). [Replay a ranking change](references/CaseRelay_Demo.html) using fictional cases. A running worker and approved configuration are required for live reads. Sync never approves guidance.
 
-With the full toolkit, an authorized reviewer can search incident notes for contacts, pricing roles or table references. A referral alone does not establish current responsibility. Historical SQL is for inspection only. The tools never execute it or modify Jira or Confluence.
+With the full toolkit, an authorized reviewer can search incident notes for contacts, pricing roles or table references. A referral alone does not establish current responsibility. Historical SQL is for inspection only. The tools never execute it or modify Jira or Confluence. Learning means retrieving human-reviewed local pages, with no model training or mailbox connection.
 
 ## Local operation and testing
 

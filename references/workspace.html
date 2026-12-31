@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>CaseRelay</title>
+<style>
+:root{--ink:#112f37;--muted:#526971;--line:#d8e3e2;--paper:#f3f6f5;--teal:#006c5c;--mint:#e1f5ee;--pale:#f3faf7;--amber:#87430b;--gold:#fff4e2;--rust:#a13028;--red:#fff0ed;--blue:#36568c;--sky:#eaf1ff;--mono:Consolas,"Liberation Mono",monospace;--serif:Georgia,"Noto Serif","Songti SC",serif;--gap:18px;--pad:24px}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.5 "Segoe UI",Arial,"Microsoft YaHei","PingFang SC",sans-serif;overflow-wrap:anywhere}
+.wrap{width:min(1220px,93%);margin:auto}
+h1,h2,h3,p,pre{margin:0}
+h1{font:normal clamp(30px,2.85vw,44px)/1.18 var(--serif);letter-spacing:-1.15px;text-wrap:balance}
+h2{font-size:19px;line-height:1.3;letter-spacing:-.45px}h3{font-size:16px;line-height:1.35;letter-spacing:-.2px}
+:lang(zh) h1,:lang(zh) h2,:lang(zh) h3{letter-spacing:0}
+:lang(zh) h1{font-size:clamp(26px,2.5vw,38px)}
+strong,b,h2,h3{font-weight:680}
+.row,.brand,button,a.btn,.tag{display:flex;align-items:center;gap:8px}
+.flex{flex:1}.wrapline{flex-wrap:wrap}.between{justify-content:space-between}
+button,a.btn,input,textarea,select{font:inherit;color:inherit}
+.top-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:160px}
+button,a.btn{border:1px solid #bed0d1;border-radius:8px;font-size:14px;line-height:1.35;min-height:39px;font-weight:600;padding:8px 13px;background:white;cursor:pointer;justify-content:center;transition:background .14s,color .14s;overflow-wrap:anywhere;text-decoration:none}
+button:hover,a.btn:hover{background:#eef6f3}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,a:focus-visible,input:focus,textarea:focus,select:focus{outline:3px solid #3896d2;outline-offset:2px}
+svg{width:18px;height:18px;flex:none}
+header{background:#102f37;color:white}
+.bar{min-height:66px;gap:22px}
+.brand{font-size:23px;letter-spacing:-.8px;font-weight:700;gap:6px;white-space:nowrap}
+.brand b{color:#7de8c6}.brand svg{width:33px;height:33px}
+header button{background:transparent;color:#d9e9ea;white-space:nowrap;border:0}
+header button:hover{background:#21454c}header .chosen{color:white;background:#27515a}
+nav{gap:5px!important}
+.navN{font-size:11px;line-height:18px;min-width:18px;border-radius:6px;background:#8decce;color:#103934;padding:1px 4px}
+.rightbar{margin-left:auto;gap:6px}
+#lang{min-height:34px;border:1px solid #5f8086;font-size:13px;padding:6px 11px;color:white}
+.ghost{border:0;padding:8px 5px;background:none;color:var(--teal)}
+.primary,.primary:hover{color:white;background:var(--teal);border-color:var(--teal)}
+.primary:hover{background:#005348}
+.danger{color:var(--rust)}
+.danger:hover{background:var(--red)}
+.small{font-size:13px;min-height:34px;padding:6px 10px;border-radius:7px}
+.square{width:38px;height:38px;min-height:0;padding:0;flex:none}
+.action{display:inline-flex;min-height:28px;padding:2px 0;border:0;background:none;color:var(--teal);justify-content:flex-start;text-align:left;font-size:13px}
+.action:hover{background:none;text-decoration:underline}
+.tag{display:inline-flex;justify-content:center;font-size:12px;font-weight:650;gap:5px;line-height:1.4;border-radius:6px;background:var(--mint);padding:5px 9px;color:var(--teal)}
+.tag.amber{color:var(--amber);background:var(--gold)}.tag.blue{color:var(--blue);background:var(--sky)}
+.tag.red{color:var(--rust);background:var(--red)}
+.tag svg,.action svg{width:15px;height:15px}
+.tag.gray{background:#edf1f2;color:var(--muted)}
+.kicker{font-weight:700;text-transform:uppercase;color:var(--teal);letter-spacing:1.25px;font-size:11px}
+.mono{font:600 13px/1.45 var(--mono);color:var(--teal)}
+.muted,.fine{color:var(--muted);font-size:14px}.fine{font-size:13px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:26px 0 20px}
+.head .lead{flex:1}.head h1{margin-top:8px}
+.head .lead>p{margin-top:7px;max-width:75ch}
+.dash{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}
+.stack{display:grid;gap:var(--gap);align-items:start}
+.box{background:white;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 7px #14313805;overflow:hidden}
+.pad{padding:var(--pad)}
+.title{padding:19px var(--pad);display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.title h2{flex:1}.title>svg{color:var(--teal);height:21px;width:21px}
+.blurb{font-size:15px;line-height:1.6;color:#304952}
+.icon{background:#eef5f4;color:#41696b;padding:7px;display:inline-grid;place-items:center;border-radius:8px;flex:none}
+.icon.spark{background:var(--teal);color:white}
+.inset{margin-top:15px}.after{margin-bottom:14px}
+.note{background:var(--pale);padding:14px 16px;color:#0a5348;font-size:14px;border-radius:9px;display:flex;gap:11px;align-items:flex-start}
+.note.warn{color:#713708;background:var(--gold)}
+.note svg{margin-top:2px}
+.msg{padding:13px 16px;border-radius:5px 12px 12px 12px;background:#f0f7f4;white-space:pre-line}
+.msg.mine{background:#e9f0fc;border-radius:12px 5px 12px 12px;color:#203e68;margin-left:8%}
+.msg+.msg{margin-top:11px}
+.chat{max-height:385px;overflow-y:auto}
+.chat:empty{display:none}
+.chat:not(:empty){margin:16px 0}
+form{margin:0}
+input,textarea,select{display:block;width:100%;border:1px solid #b6caca;border-radius:8px;padding:10px 12px;font-size:15px;line-height:1.4;color:var(--ink);background:white;resize:vertical}
+textarea{min-height:78px}
+label{display:block;font-size:14px;font-weight:600}
+label+textarea,label+input{margin-top:6px}
+.ask{display:flex;align-items:flex-end;padding:7px;gap:9px;border:1px solid #a9c2c1;border-radius:11px}
+.ask:focus-within{outline:2px solid #4199bd}
+.ask textarea{border:0;padding:9px 7px;resize:none;flex:1;outline:none;min-height:0;max-height:125px;overflow:auto}
+.ask button{align-self:flex-end}
+.steps{display:grid;gap:13px;margin:0;padding:0;list-style:none}
+.steps li{display:flex;gap:12px;align-items:baseline;color:#203e44}
+.num{flex:none;border-radius:50%;background:var(--mint);color:var(--teal);width:24px;height:24px;font:600 13px var(--mono);display:grid;place-items:center}
+.trail{margin-top:19px;display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:13px;color:var(--teal);padding:6px 11px;min-height:33px;border-radius:18px;border-color:#c2dcd6}
+hr{height:1px;background:var(--line);border:0;margin:17px 0}
+.linkrow{width:100%;display:flex;background:white;align-items:flex-start;gap:13px;justify-content:flex-start;text-align:left;font-weight:400;border-radius:0;border:0;padding:16px var(--pad);font-size:14px;line-height:1.5}
+.linkrow+.linkrow,.item+.item{border-top:1px solid var(--line)}
+.linkrow .flex{display:block;flex:1}
+.linkrow strong{display:block;font-size:15px;font-weight:630;margin:3px 0}
+.linkrow .matched{display:block;font-size:13px;color:var(--muted)}
+.linkrow .arrow{margin:auto 0;color:#6a898d}
+.dup{border-radius:12px;color:var(--amber);background:#fff6e7;border:1px solid #f0dcc0}
+.dup:hover{background:#fff0d2}
+.dup .mono,.dup .matched{color:var(--amber)}
+.dup strong{margin-top:0}
+.dup .icon{background:#ffebcc;color:var(--amber)}
+.ranked{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;text-align:left}
+.ranked b{display:block;font-weight:640;font-size:14px}
+.ranked em{display:block;font-size:12px;color:var(--muted);font-style:normal}
+.ranked .last{text-align:right;min-width:80px}
+.person{width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:#e5efed;font:600 13px var(--mono);color:#186250;flex:none}
+.item{padding:17px var(--pad)}
+.history{padding:15px var(--pad);border-top:1px solid var(--line);display:grid;gap:4px}
+.history strong{font-size:15px}
+.day{font-size:13px;color:var(--muted);font-weight:600;padding:10px var(--pad);background:#f8faf9}
+.day:not(:first-child){border-top:1px solid var(--line)}
+.diff{white-space:pre-wrap;font:14px/1.7 var(--mono);display:flex;gap:13px;padding:17px var(--pad)}
+.diff.add{background:#e9f8f0;color:#13513e;border-left:3px solid #47a080}
+.diff.minus{background:#fff5f1;color:#844334;border-left:3px solid #d58b6f}
+.diff .mark{flex:none;font-weight:700}
+.infoline{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--muted)}
+.papers{padding:13px var(--pad);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sub{background:#f7faf9;padding:13px var(--pad);border-top:1px solid var(--line)}
+.highlight{background:var(--pale);color:#164e45}
+.actionbar{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:15px}
+.plain{white-space:pre-wrap}
+.field{display:flex;align-items:center;gap:10px;padding:6px 13px;border:1px solid #b5c8c7;border-radius:9px;background:white}
+.field>input{outline:none;border:none;padding:5px 0}
+.field:focus-within{outline:2px solid #399bca}
+.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+footer{display:flex;align-items:flex-start;gap:8px;color:var(--muted);font-size:13px;padding:22px 0 34px}
+dialog{border:0;padding:0;max-height:89dvh;max-width:94%;color:var(--ink);width:635px;box-shadow:0 20px 70px #11293253;border-radius:15px}
+dialog::backdrop{background:#0a282f99}
+dialog .title{padding-top:14px;padding-bottom:14px}
+dialog .box{box-shadow:none}
+.listing{max-height:50dvh;overflow:auto;margin-top:12px}
+.listing .linkrow{padding:12px 10px}
+pre{white-space:pre-wrap;font:14px/1.6 var(--mono);background:#f4f7f6;padding:15px;border-radius:9px;word-break:break-word}
+.line{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.line .mono{min-width:23px;color:#5b7d80}
+#alert{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:13px 18px;background:#153d45;color:white;border-radius:11px;font-size:14px;max-width:min(570px,92%);box-shadow:0 5px 25px #15272b2e;z-index:5}
+#alert:empty,.hidden{display:none}
+.err{color:var(--rust);margin-top:10px;font-size:14px}
+.err:empty{display:none}
+a{color:var(--teal)}
+body[aria-busy=true] button{cursor:progress;opacity:.72}
+@media(min-width:1450px){.head{margin:37px 0 28px}:root{--pad:26px;--gap:20px}}
+@media(max-width:1100px){.bar{gap:14px}nav button{padding:9px 8px;font-size:13px}.rightbar .sublabel{display:none}.dash{grid-template-columns:minmax(0,1.26fr) minmax(0,1fr)}:root{--pad:20px;--gap:15px}}
+@media(max-width:940px){.bar{flex-wrap:wrap;gap:5px 10px;padding:11px 0 8px}.brand{font-size:21px}.bar nav{order:3;flex-basis:100%;justify-content:flex-start}.head{margin:18px 0;align-items:flex-start;flex-direction:column;gap:12px}.dash{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}.ranked{gap:10px}.ranked .last{min-width:72px}.linkrow{gap:9px}.dash .actions{align-items:stretch}.title{gap:7px}.title h2{font-size:17px}.head h1{font-size:32px}.rightbar .sublabel{display:inline}}
+@media(max-width:760px){:root{--pad:18px;--gap:14px}.wrap{width:calc(100% - 32px)}.dash{grid-template-columns:100%}.head h1{font-size:29px}.head .actions{width:100%}.head .actions button,.head .actions a{flex:auto}.rightbar .sublabel{display:none}nav button{flex:auto;min-height:36px}.navN{font-size:11px}.title{padding-top:16px;padding-bottom:16px}.listing{max-height:50dvh}nav{justify-content:space-between}.line{font-size:14px}.bar .brand{font-size:21px}button,a.btn{font-size:13px}input,textarea{font-size:16px}dialog{max-height:90dvh}.head .lead{width:100%}.head{gap:14px}.head .lead>p{font-size:14px}.chip{font-size:12px}.diff{font-size:13px}.chat{max-height:52dvh}.rightbar{gap:4px}.actionbar button{flex:auto}}
+@media(max-width:600px){.rightbar .tag+button+button{display:none}nav button svg{display:none}.bar nav{gap:2px!important}nav button{padding:8px 5px;gap:5px}.bar .top-label{display:none}.navN{padding:1px 4px;min-width:16px;line-height:16px}.title .mono{font-size:12px}}
+@media(max-width:349px){.bar .rightbar .tag{display:none}}@media(max-width:405px){.bar .rightbar .tag{padding:4px 6px;font-size:11px}.rightbar .square{width:28px}.wrap{width:calc(100% - 24px)}.head h1{font-size:26px}.bar .brand{font-size:19px}.ranked{gap:8px}.ranked .last{min-width:0}.person{display:none}nav button{font-size:12px;padding:8px 4px}.head .actions button{padding:9px 8px}.chip{font-size:12px}#lang{font-size:12px;padding:6px 8px}.actionbar{gap:7px}button{padding:8px 9px}:root{--pad:15px}.head h1{letter-spacing:-.55px}.actionbar button{font-size:13px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="bar row">
+<div class="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M6 7h14l6 6-6 6H6l6-6Z" fill="#83f6c9"/><path d="M10 23l6-6h14l-6 6 6 6H16z" fill="#e2f0ff"/></svg><span>Case<b>Relay</b></span></div>
+<nav class="row" id="nav"></nav>
+<div class="row rightbar" id="top"></div>
+</div></div></header>
+<div class="wrap" id="updates" role="status" aria-live="polite"></div>
+<main class="wrap" id="main"><div class="head">Loading CaseRelay…</div></main>
+<footer class="wrap" id="foot"></footer>
+<div id="alert" role="status" aria-live="polite"></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="title"><h2 id="dialogTitle"></h2><button type="button" class="square" id="close" data-act="close"></button></div><div class="pad" id="dialogContent"></div><div id="dialogError" role="alert" class="err" style="padding:0 var(--pad) 16px"></div></dialog>
+<script>
+/*CASERELAY_ADAPTER*/
+</script>
+<script>
+(()=>{
+'use strict';
+const $ = id => document.getElementById(id);
+const shapes={
+ arrow:'M4 12h16m-6-6 6 6-6 6',
+ check:'m4 12 5 5L20 6',
+ book:'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5Q17 3 12 6v15',
+ reset:'M3 4v6h6M3 10a9 9 0 1 1 .4 5',
+ log:'M3 12a9 9 0 1 0 2.64-6.36L3 8M3 3v5h5m4 0v5l3 2',
+ warn:'M12 3 2 21h20L12 3Zm0 6v5m0 3v.1',
+ pause:'M9 8v8m6-8v8M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ link:'M7 17 18 6M8 6h10v10',
+ doc:'M5 3h9l5 5v13H5zM14 3v5h5M8 12h8m-8 4h6',
+ clock:'M12 6v6l4 2m6-2a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ layers:'m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+ shield:'M12 2q4 3 9 4v6q-1 6-9 10-8-4-9-10V6q5-1 9-4Zm-4 10 3 3 5-6',
+ x:'M6 6l12 12M6 18 18 6',
+ eye:'M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ refresh:'M3 4v6h6M3 10a9 9 0 0 1 16-3M21 20v-6h-6m6 0a9 9 0 0 1-16 3',
+ spark:'M10 3q.5 8.5 9 9-8.5.5-9 9-.5-8.5-9-9 8.5-.5 9-9ZM19 2v6m-3-3h6',
+ person:'M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 6m1 5q4 1 4 6',
+ desk:'M3 5h18v13H3ZM8 21h8m-4-3v3M7 9h6m-6 4h10',
+ search:'m16 16 5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+ edit:'m4 15 12-12 5 5-12 12-6 1zm10-10 5 5',
+ chat:'M3 4h18v14H9l-6 4V4Zm5 5h8m-8 4h5',
+ send:'M12 20V4M5 11l7-7 7 7',
+ chevron:'m9 6 6 6-6 6'
+};
+const icon=n=>'<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[n]+'"/></svg>';
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+let zh=false, view='desk', key='', reviewKey='', model=null, busy=false, timer;
+const chat=new Map(), notes=new Map();
+const t=(en,cn)=>zh?cn:en, lang=()=>zh?'zh':'en';
+const fmt=v=>esc(v??'');
+const tickets=()=>model.tickets||[], drafts=()=>model.drafts||[], wiki=()=>model.wiki||[];
+const ticket=id=>tickets().find(r=>r.key===id);
+const current=()=>ticket(key)||tickets()[0];
+const draft=()=>drafts().find(r=>r.key===reviewKey)||drafts().find(r=>!['stale','rejected','applied'].includes(r.status))||drafts()[0];
+const icoLabel=(glyph,txt)=>(glyph?icon(glyph):'')+txt;
+function btn(action,label,css='',glyph='',value='',title=''){
+ return '<button type="button" data-act="'+fmt(action)+'" data-val="'+fmt(value)+'" class="'+fmt(css)+'"'+(title?' aria-label="'+fmt(title)+'" title="'+fmt(title)+'"':'')+'>'+icoLabel(glyph,label)+'</button>';
+}
+const tag=(txt,cls='',ic='')=>'<span class="tag '+cls+'">'+icoLabel(ic,fmt(txt))+'</span>';
+function status(s){
+ const names={open:t('Open','处理中'),resolved:t('Resolved','已解决'),pending:t('Awaiting review','待审核'),held:t('On hold','暂缓'),approved:t('Approved · not applied','已批准，未应用'),applied:t('Applied','已应用'),returned:t('Changes requested','退回修改'),rejected:t('Rejected','已拒绝'),stale:t('Evidence changed','依据有变')};
+ return tag(Object.hasOwn(names,s)?names[s]:s,['open','pending'].includes(s)?'blue':['held','returned','stale'].includes(s)?'amber':s==='rejected'?'red':'');
+}
+function openDialog(title,html){
+ $('dialogTitle').textContent=title;$('dialogError').textContent='';$('dialogContent').innerHTML=html;
+ $('close').innerHTML=icon('x');$('close').ariaLabel=t('Close','关闭');
+ if(!$('dialog').open)$('dialog').showModal();
+ $('dialog').scrollTop=0;
+}
+function alertUser(message,error=false){
+ if(error && $('dialog').open){$('dialogError').textContent=message;return;}
+ clearTimeout(timer);$('alert').textContent=message;timer=setTimeout(()=>$('alert').textContent='',error?7400:3500);
+}
+function head(meta,title,actions='',desc=''){
+ return '<div class="head"><div class="lead"><div class="row wrapline">'+meta+'</div><h1 tabindex="-1" id="heading">'+fmt(title)+'</h1>'+(desc?'<p class="blurb">'+fmt(desc)+'</p>':'')+'</div><div class="row wrapline actions">'+actions+'</div></div>';
+}
+function panel(label,ic,content,extra=''){
+ return '<section class="box"><div class="title">'+icon(ic)+'<h2>'+label+'</h2>'+extra+'</div>'+content+'</section>';
+}
+const empty=s=>'<div class="pad muted">'+s+'</div>';
+const arrow=()=>'<span class="arrow">'+icon('chevron')+'</span>';
+function jump(url){
+ try{
+  const u=new URL(url);
+  if(u.protocol==='https:'&&!u.username&&!u.password)return '<a href="'+fmt(u.href)+'" class="btn small" target="_blank" rel="noopener noreferrer">'+icon('link')+t('Open in Jira','在 Jira 中查看')+'</a>';
+ }catch{}
+ return '';
+}
+function keys(list){
+ return '<div class="row wrapline">'+[...new Set(list||[])].map(k=>ticket(k)?btn('source',fmt(k),'small','doc',k):tag(k,'gray')).join('')+'</div>';
+}
+function hours(h){
+ return typeof h==='number'&&Number.isFinite(h)? h>0&&h<1 ? Math.max(1,Math.round(h*60))+t(' min',' 分钟') : +h.toFixed(1)+t(' h',' 小时'):'—';
+}
+function source(id){
+ const r=ticket(id);
+ if(!r){alertUser(t('Source is outside this snapshot.','当前快照中无此来源。'),true);return}
+ const ev=r.evidence||[];
+ openDialog(id+' · '+t('Source ticket','工单原文'),
+  '<div class="row between wrapline"><div class="row">'+status(r.status)+'<span class="fine">'+fmt(r.date)+'</span></div>'+jump(r.url)+'</div>'+
+  '<h2 class="inset">'+fmt(r.title)+'</h2><p class="blurb inset plain">'+fmt(r.summary)+'</p>'+
+  (r.handler||r.work_hours!=null||r.elapsed_hours!=null?'<div class="note inset">'+icon('person')+'<div>'+
+    (r.handler?'<b>'+fmt(r.handler)+'</b> ':'')+
+    (r.work_hours!=null?t('Total logged time ','累计登记工时 ')+hours(r.work_hours)+' ':'')+
+    (r.elapsed_hours!=null?t(' • Time to resolution ',' • 解决用时 ')+hours(r.elapsed_hours):'')+'</div></div>':'')+
+  (ev.length?'<div class="inset after kicker">'+t('Saved excerpts','已保存的摘录')+'</div>'+ev.map(e=>'<div class="line"><span class="mono">'+fmt(e.line||'·')+'</span><span class="plain">'+fmt(e.text)+'</span></div>').join(''):'')+
+  '<p class="fine inset">'+t('Line numbers refer to the saved ticket text. Check Jira for later edits.','行号对应已保存的工单文本。最新修改请查 Jira。')+'</p>'+
+  '<div class="actionbar">'+btn('close',t('Close','关闭'))+btn('desk-key',t('View in desk','在工作台查看'),'primary','desk',id)+'</div>');
+}
+function pick(type){
+ const selecting=type==='ticket', arr=selecting?tickets():drafts();
+ openDialog(selecting?t('Find a ticket','查找工单'):t('Review queue','审核队列'),
+  '<div class="field">'+icon('search')+'<input type="search" id="filter" aria-label="'+t('Search','搜索')+'" placeholder="'+t('Key, title or status','编号、标题或状态')+'"></div><div class="listing" id="results"></div>');
+ const search=$('filter'); search.focus();
+ function draw(){
+  const term=search.value.toLowerCase().trim();
+  const matches=arr.filter(r=>[r.key,r.title,r.status].join(' ').toLowerCase().includes(term));
+  $('results').innerHTML=matches.slice(0,150).map(r=>btn(selecting?'desk-key':'review-key',
+    '<span class="flex"><span class="mono">'+fmt(r.key)+'</span><strong>'+fmt(r.title)+'</strong></span>'+status(r.status),'linkrow','',r.key)).join('')||
+    empty(t('No results.','没有匹配结果。'));
+  if(matches.length>150)$('results').innerHTML+='<p class="fine inset">'+t('Showing the first 150. Refine your search.','仅显示前 150 项。请缩小搜索范围。')+'</p>';
+ }
+ search.oninput=draw;draw();
+}
+function questionForm(id,text){
+ return '<form class="ask inset" id="'+id+'"><textarea rows="1" maxlength="1700" required aria-label="'+text+'" placeholder="'+text+'"></textarea><button class="primary square" type="submit" aria-label="'+t('Send','发送')+'">'+icon('send')+'</button></form>';
+}
+function bubbles(list){
+ return list.map(m=>{
+  const human=m.role!=='agent';
+  return '<div class="msg'+(human?' mine':'')+'"><div class="kicker">'+(human?(m.role==='senior'?t('Senior reviewer','资深审核人'):t('You','我')):'CaseRelay')+'</div>'+fmt(m.text)+'</div>';
+ }).join('');
+}
+function guidance(r){
+ const steps=zh&&r.steps_zh?.length?r.steps_zh:r.steps||[], guide=r.guidance||[];
+ const actions=[t('What should I check first?','优先查什么？'),t('Show similar tickets','查看相似工单'),t('Who handled these?','建议指派给谁？')];
+ return panel(t('Investigation guide','排查指引'),'spark',
+  '<div class="pad">'+(steps.length?'<ol class="steps">'+steps.map((s,i)=>'<li><span class="num">'+(i+1)+'</span><span>'+fmt(s)+'</span></li>').join('')+'</ol>':
+    '<div class="muted">'+t('No recommended checks yet. Compare the available evidence below.','暂无排查建议，请对比已有依据。')+'</div>')+
+  (guide.length?'<hr><div class="kicker after">'+t('Approved guidance','已审核的指引')+'</div>'+guide.map(g=>
+    '<div class="note inset">'+icon('book')+'<div class="flex"><b>'+fmt(g.title)+' · v'+fmt(g.version)+'</b><p class="plain">'+fmt(g.text)+'</p>'+
+    btn('wiki-key',t('View guidance','查看指引'),'action','link',g.key)+'</div></div>').join(''):'')+
+  '<hr><div class="row between wrapline"><h3>'+t('Ask CaseRelay','向 CaseRelay 提问')+'</h3>'+btn('prompt',t('Copy agent prompt','复制提问内容'),'action','doc',r.key)+'</div>'+
+  '<div id="chat" class="chat" aria-live="polite">'+bubbles(chat.get(r.key)||[])+'</div>'+
+  '<div class="trail">'+actions.map(q=>btn('ask',q,'chip','',q)).join('')+'</div>'+
+  questionForm('question',t('Ask about this ticket…','输入工单相关问题…'))+
+  '<p class="fine inset">'+t('Local answers use matching rules. Copy the prompt to discuss the evidence with an approved AI agent.','本地回答基于规则匹配。可复制提示词，与获准使用的 AI 智能体讨论依据。')+'</p></div>',
+  btn('source',t('Source','原文'),'small','eye',r.key));
+}
+function similar(r){
+ return panel(t('Similar tickets','相似工单'),'layers',(r.similar||[]).map(m=>{
+  const x=ticket(m.key);
+  return btn('source','<span class="flex"><span class="row wrapline"><span class="mono">'+fmt(m.key)+'</span>'+(x?status(x.status):'')+'</span><strong>'+fmt(x?.title||m.title||m.key)+'</strong>'+
+   (m.matched?.length?'<span class="matched">'+t('Shared clues','共同线索')+' · '+fmt(m.matched.slice(0,5).join(', '))+'</span>':'')+
+   (m.differences?.length?'<span class="matched">'+fmt(m.differences[0])+'</span>':'')+'</span>'+arrow(),'linkrow','',m.key);
+ }).join('')||empty(t('No strong match in the available history.','已有记录中没有明显匹配的工单。')));
+}
+function people(r){
+ const list=r.handlers||[];
+ return panel(t('Suggested assignees','建议处理人'),'person',
+ (list.length?list.map((p,i)=>btn('person',
+  '<span class="row"><span class="person">'+fmt(p.name.split(/\s+/).map(part=>part[0]).slice(0,2).join('').toUpperCase())+'</span><b>'+fmt(p.name)+'</b></span><span><b>'+fmt(p.count)+'</b><em>'+t('cases','个案例')+'</em></span>'+
+  '<span class="last"><b>'+hours(p.median_hours)+'</b><em>'+(p.metric==='worklog'?t('Median logged','登记工时中位数'):p.metric==='elapsed'?t('Median elapsed','解决用时中位数'):t('Time unknown','无用时记录'))+'</em></span>','linkrow ranked','',i)).join(''):'')+
+ (!list.length?empty(t('No comparable handler history is available.','暂无可比的历史处理记录。')):'')+
+ '<p class="sub fine">'+t('Based on similar cases. Select a name for the evidence. Assignment stays manual in Jira.','依据相似案例推荐。点击姓名查看依据。工单仅可在 Jira 中手动指派。')+'</p>',tag(t('Manual','手动指派'),'gray'));
+}
+function desk(){
+ const r=current();
+ if(!r)return head(tag(t('Support','工单支持')),t('No tickets available','暂无工单'))+empty(t('Refresh after a complete authorized Jira sync.','完成授权 Jira 同步后请刷新。'));
+ key=r.key;
+ const meta='<span class="mono">'+fmt(r.key)+'</span>'+status(r.status)+'<span class="fine">'+fmt(r.date)+'</span>';
+ const goDraft=model.reviewer&&drafts().some(d=>d.key===r.key);
+ const actions=btn('pick',t('Find ticket','查找工单'),'','search','ticket')+
+  (model.demo&&r.key==='OPS-143'&&r.status==='open'?btn('resolve',t('Simulate resolution','模拟解决'),'primary','check',key):
+  goDraft?btn('review-key',t('View review','查看审核'),'primary','doc',key):jump(r.url));
+ const dup=(r.duplicates||[]).map(m=>btn('source','<span class="icon">'+icon('layers')+'</span><span class="flex"><strong>'+t('Possible duplicate','可能重复')+' · '+fmt(m.key)+'</strong>'+
+    '<span class="matched">'+fmt(m.reason||m.title)+'</span></span>'+arrow(),'linkrow dup','',m.key)).join('');
+ return head(meta,r.title,actions,r.summary)+'<div class="dash"><div class="stack">'+guidance(r)+
+ (r.status==='open'?people(r):'')+'</div><aside class="stack">'+dup+similar(r)+
+ (r.status!=='open'?panel(t('Recorded evidence','工单依据'),'doc','<div class="pad">'+
+ (r.evidence||[]).map(e=>'<div class="line"><span class="mono">'+fmt(e.line||'·')+'</span><span>'+fmt(e.text)+'</span></div>').join('')+
+ btn('source',t('View ticket','查看工单'),'action','link',r.key)+'</div>'):'')+'</aside></div>';
+}
+const allowEdit=d=>model.reviewer&&['pending','held','approved','returned'].includes(d.status);
+function changedLines(now,prior){
+ const counts=new Map();
+ for(const row of prior.split('\n'))counts.set(row,(counts.get(row)||0)+1);
+ return now.split('\n').map(row=>{
+   const n=counts.get(row)||0;
+   if(n){counts.set(row,n-1);return fmt(row)}
+   return '<strong style="text-decoration:underline;text-underline-offset:3px">'+fmt(row)+'</strong>';
+ }).join('\n');
+}
+function review(){
+ const d=draft();
+ if(!d)return head(tag(t('Senior review','资深审核')),t('No proposals waiting','暂无待审核草稿'))+panel(t('From a resolved ticket to a reviewed article','从已解决工单到知识库'),'doc',
+  '<div class="pad"><p>'+t('A new resolution can become a draft. A reviewer checks the sources, discusses changes and approves the exact wording before applying it.','新的解决方案可生成草稿。审核人核对来源、讨论修改并批准具体内容，最后确认应用。')+'</p>'+
+  btn('desk-key',model.demo?t('Open demo ticket','查看演示工单'):t('Back to desk','返回工作台'),'primary inset','desk',model.demo?'OPS-143':key)+'</div>');
+ reviewKey=d.key;
+ const issues=d.issues||[], active=allowEdit(d);
+ const meta='<span class="mono">'+fmt(d.key)+'</span>'+status(d.status)+'<span class="fine">'+t('Revision ','修订 ')+fmt(d.rev)+'</span>';
+ const header=head(meta,d.title,btn('pick',t('Review queue','审核队列')+' ('+drafts().length+')','','layers','review'),
+  model.reviewer?t('Senior reviewer','资深审核人')+' · '+model.actor:t('Read only. Decisions require a registered senior reviewer.','当前为只读模式，只有指定资深审核人可以操作。'));
+ const changes=panel(t('Wiki changes','知识库修改'),'doc',
+  (d.revalidate&&active?'<div class="papers"><div class="note warn">'+icon('warn')+'<div>'+
+    t('The Jira evidence changed. Check the source again, even if the wording is the same. Earlier guidance is suspended.','Jira 依据已变化。即使内容不变，也请重新核对原文。旧指引已暂停使用。')+'</div></div></div>':'')+
+  '<div class="papers kicker">'+t('Before','原有内容')+(d.base?' · v'+fmt(d.base):'')+'</div>'+
+  (d.before?'<div class="diff minus"><span class="mark">−</span><span>'+changedLines(d.before,d.text)+'</span></div>':'<div class="sub fine">'+t('New article. No previous version.','新条目，暂无历史版本。')+'</div>')+
+  '<div class="papers kicker">'+(d.status==='applied'?t('Applied version','已应用版本'):t('Proposed wording','建议内容'))+'</div>'+
+  '<div class="diff add"><span class="mark">+</span><span>'+(d.before?changedLines(d.text,d.before):fmt(d.text))+'</span></div>'+
+  '<div class="papers"><span class="fine">'+t('Sources','依据')+'</span>'+keys(d.sources||[d.key])+'</div>'+
+  (issues.length?'<div class="pad" style="padding-top:0"><div class="note warn">'+icon('warn')+'<div class="plain">'+fmt(issues.join('\n'))+'</div></div></div>':''),
+  active?btn('edit',t('Edit directly','直接编辑'),'small','edit'):'');
+ const thread=panel(t('Reviewer feedback','审核反馈'),'chat',
+  '<div class="pad">'+((d.messages||[]).length?'<div class="chat" id="thread" aria-live="polite">'+bubbles(d.messages)+'</div>':'<p class="muted">'+t('Question a claim, ask for its evidence or suggest more precise wording.','可对草稿提出疑问，核对原始依据或建议修改措辞。')+'</p>')+
+  (active?'<div class="trail">'+btn('fill',t('Check bundled cost','核查合并成本'),'chip','',t('Add a check for bundled cost','补充：申请单独报价前，核查上级部件的合并成本。'))+btn('fill',t('Check release log','核查发布日志'),'chip','',t('Add: Verify the release log.','补充：核对发布日志。'))+
+    btn('fill',t('Add instruction: Compare totals before repricing.','操作指引：重新定价前，先核对总额。'),'chip','',t('Add instruction: Compare totals before repricing.','操作指引：重新定价前，先核对总额。'))+'</div>'+
+    '<label for="remarks" class="sr">'+t('Feedback or edit request','反馈或编辑请求')+'</label><textarea class="inset" id="remarks" rows="3" maxlength="1800" placeholder="'+t('Ask a question, or try Replace: old -> new','输入问题，或输入“替换：原文 -> 新内容”')+'"></textarea>'+
+    '<div class="actionbar">'+btn('feedback',t('Discuss','讨论'),'','chat')+btn('revise',t('Revise draft','修改草稿'),'primary','edit')+'</div>'+
+    '<p class="fine inset">'+(d.status==='approved'?t('New feedback withdraws approval and opens a fresh review.','新反馈将撤销批准并重新进入审核。'):t('Discuss leaves the text unchanged. Revise draft requests a new version.','“讨论”保留原文，“修改草稿”按提示修改。'))+'</p>':
+    '<p class="fine inset">'+t('Discussion is available while a revision is under review.','修订稿在审核期间可接受讨论。')+'</p>')+'</div>');
+ const stateInfo={pending:t('Approval leaves the wiki unchanged until a separate application.','批准后不会立即修改知识库，需再确认应用。'),approved:t('The wiki is unchanged. Confirm the exact approved text separately to make it available.','知识库尚未更新。请单独确认应用已批准的原文。'),held:t('Resolve the flagged conditions and review the updated text.','请解决待核查的问题并重新审核。'),returned:t('A revision is needed before approval.','需修改后方可批准。'),applied:t('This version is available in the approved wiki.','该版本已写入审核通过的知识库。'),rejected:t('This proposal was rejected. No change was applied.','本次建议已拒绝，未应用修改。'),stale:t('The evidence changed. Refresh the workspace before reviewing a new proposal.','依据已改变，请刷新工作台后重新审核。')};
+ let items='';
+ if(active)items=btn('reject',t('Reject','拒绝'),'danger')+btn('return',t('Request changes','退回修改'))+(d.status==='pending'?btn('approve',t('Approve','批准'),'primary','check'):d.status==='approved'?btn('apply',t('Apply to wiki','应用到知识库'),'primary','book'):'');
+ if(model.reviewer&&['applied','rejected'].includes(d.status))items+=btn('reopen',t('Open revision','重新修订'),'','edit');
+ if(d.status==='applied')items+=btn('wiki-key',t('Read article','查看条目'),'primary','book',d.key);
+ const decision=panel(t('Reviewer decision','审核决定'),'shield',
+  '<div class="pad"><p class="blurb">'+fmt(stateInfo[d.status])+'</p>'+
+  (items?'<div class="actionbar">'+items+'</div>':'')+'</div>',btn('log',t('Daily log','每日日志'),'action','log'));
+ return header+'<div class="dash"><div class="stack">'+changes+'</div><div class="stack">'+thread+decision+'</div></div>';
+}
+function decision(action){
+ const d=draft();
+ const names={return:t('Request changes','退回修改'),approve:t('Approve this wording','批准该版本'),reject:t('Reject this draft','拒绝草稿'),apply:t('Apply to local wiki','应用到本地知识库'),reopen:t('Open a revision','开始修订')};
+ const details={return:t('Send this proposal back for further work.','退回并说明需修改的内容。'),approve:t('Approval records consent to the exact text below. The wiki stays unchanged until application.','批准仅针对下方原文，知识库在确认应用前不会修改。'),reject:t('Close this proposal without changing the wiki.','关闭草稿，知识库保持不变。'),apply:t('This updates the approved local wiki. Jira and Confluence remain unchanged.','将更新本地已审核的知识库。Jira 和 Confluence 保持不变。'),reopen:t('This opens a new wiki draft. The Jira ticket keeps its current status.','开始修订知识库条目，不改变 Jira 工单状态。')};
+ openDialog(names[action],'<div class="row wrapline after"><span class="mono">'+fmt(d.key)+'</span>'+status(d.status)+'<span class="fine">'+t('Revision ','修订 ')+fmt(d.rev)+' · '+fmt(model.actor)+'</span></div>'+
+  '<p>'+details[action]+'</p><pre class="inset">'+fmt(d.text)+'</pre>'+
+  '<label class="inset" for="why">'+t('Reason for the decision','决定理由')+'</label><textarea id="why" rows="2" maxlength="300" required placeholder="'+t('What did you verify or what needs to change?','已验证哪些内容，或哪里需要修改？')+'"></textarea>'+
+  '<div class="actionbar">'+btn('close',t('Cancel','取消'))+btn('confirm',names[action],'primary','check',action)+'</div>');
+}
+function wikiPage(){
+ return head(tag(t('Approved content','已审核内容'),'','book'),t('Knowledge base','知识库'),model.reviewer?btn('log',t('Daily log','每日日志'),'','log'):'')+
+  '<section class="box"><div class="pad"><div class="field">'+icon('search')+'<input type="search" id="wikiSearch" placeholder="'+t('Search approved articles','搜索已审核的知识条目')+'" aria-label="'+t('Search approved articles','搜索已审核的知识条目')+'"></div></div>'+
+  '<div id="articles"></div></section>';
+}
+function wikiResults(){
+ const query=$('wikiSearch').value.trim().toLowerCase();
+ const found=wiki().filter(x=>[x.key,x.title,x.text].join(' ').toLowerCase().includes(query));
+ $('articles').innerHTML=found.map(w=>'<article class="history" data-article="'+fmt(w.key)+'"><div class="row wrapline">'+tag(t('Approved','已审核')+' · v'+w.version)+keys([w.key])+'<span class="flex"></span>'+
+  (model.reviewer&&drafts().some(d=>d.key===w.key)?btn('review-key',t('View review','查看审核'),'action','doc',w.key):'')+'</div><h2 class="inset">'+fmt(w.title)+'</h2><p class="plain blurb inset">'+fmt(w.text)+'</p></article>').join('')||
+  empty(t('No approved article found.','暂无匹配的已审核条目。'));
+}
+function history(){
+ const entries=new Map();
+ const events={approve:t('Approved','已批准'),apply:t('Applied','已应用'),applied:t('Applied','已应用'),return:t('Changes requested','退回修改'),reject:t('Rejected','已拒绝'),reopen:t('Revision opened','开启修订'),feedback:t('Feedback','审核反馈'),revise:t('Revised by prompt','按提示修订'),edit:t('Edited directly','直接编辑'),drafted:t('Draft created','生成草稿')};
+ for(const e of model.log||[]){
+  const day=String(e.at).slice(0,10);
+  if(!entries.has(day))entries.set(day,[]);
+  entries.get(day).push('<div class="history"><div class="row wrapline"><strong>'+fmt(Object.hasOwn(events,e.event)?events[e.event]:e.event)+'</strong>'+keys([e.key])+'</div><span class="fine">'+fmt(e.at)+' · '+fmt(e.actor)+'</span><p class="plain">'+fmt(e.reason)+'</p></div>');
+ }
+ return head(tag(t('Review history','审核历史'),'','log'),t('Daily change log','每日变更日志'))+'<section class="box">'+([...entries].map(([day,rows])=>'<h3 class="day">'+fmt(day)+'</h3>'+rows.join('')).join('')||empty(t('No events yet.','暂无变更。')))+'</section>';
+}
+function render(){
+ document.documentElement.lang=lang(); document.title='CaseRelay · '+t('Support desk','工单支持');
+ const pending=drafts().filter(d=>!['applied','rejected','stale'].includes(d.status)).length;
+ const tabs=[['desk',t('Tickets','工单'),'desk'],['review',t('Senior review','资深审核')+(pending?' <span class="navN">'+pending+'</span>':''),'shield'],['wiki',t('Wiki','知识库'),'book'],['log',t('Daily log','每日记录'),'log']];
+ if(!model.reviewer&&(view==='review'||view==='log'))view='desk';
+ $('nav').innerHTML=tabs.filter(([id])=>model.reviewer||!['review','log'].includes(id)).map(([id,label,glyph])=>btn(id,label,id===view?'chosen':'',glyph)).join('');
+ $('top').innerHTML=(model.demo?'<span class="tag">'+t('Offline demo','离线演示')+'</span>'+btn('reset','','square','reset','',t('Reset demo','重置演示')):'<span class="top-label">'+fmt(model.actor)+'</span>')+
+  btn('refresh','','square','refresh','',t('Refresh snapshot','刷新快照'))+btn('lang',t('中文','English'),'','','',t('Switch to Chinese','切换到英文')).replace('<button','<button id="lang"');
+ $('main').innerHTML=view==='desk'?desk():view==='review'?review():view==='wiki'?wikiPage():history();
+ $('foot').innerHTML=icon('shield')+'<span>'+(model.temporary?t('Fictional cases. Changes last until the rehearsal stops. No connection to Jira.','模拟工单数据将在结束演练后清空，未连接 Jira。'):model.demo?t('Fictional cases and simulated decisions. Changes reset on reload. No connection to Jira.','虚构案例与模拟决策，重新加载页面将清空变更，未连接 Jira。'):t('Jira is read only. Last successful sync ','Jira 为只读模式。上次同步时间 ')+fmt(model.as_of))+'</span>';
+ if(view==='wiki'){$('wikiSearch').oninput=wikiResults;wikiResults()}
+ for(const id of ['chat','thread'])if($(id))$(id).scrollTop=$(id).scrollHeight;
+ for(const id of ['question','remarks']){
+  const input=id==='remarks'?$('remarks'):$('question')?.querySelector('textarea');
+  if(input){
+   const slot=id==='remarks'?'r'+reviewKey:'q'+key;input.value=notes.get(slot)||'';
+   input.oninput=()=>{notes.set(slot,input.value);if(id==='question'){input.style.height='auto';input.style.height=input.scrollHeight+'px'}};
+  }
+ }
+}
+function go(where){
+ $('dialog').close();view=where;render();$('heading')?.focus({preventScroll:true});window.scrollTo(0,0);
+}
+// A background check may display a notice only. It must never replace the
+// loaded revision, re-render a form, or change an open confirmation dialog.
+function updateNotice(){
+ $('updates').innerHTML='<div class="note inset row wrapline">'+icon('refresh')+'<span class="flex">'+
+  t('New records are available. Refresh when ready to review the latest version.','记录已更新。请在方便时刷新，重新核对最新版本。')+'</span>'+
+  btn('refresh',t('Refresh','刷新'),'small')+'</div>';
+}
+function versions(snapshot){
+ return JSON.stringify([snapshot.as_of,snapshot.reviewer,
+  snapshot.wiki.map(r=>[r.key,r.version]),snapshot.drafts.map(d=>[d.key,d.rev])]);
+}
+let checking=false;
+async function checkForUpdates(){
+ if(!model||model.demo||busy||checking||document.hidden||$('updates').innerHTML)return;
+ const loaded=model;
+ checking=true;
+ try{
+  const latest=await relay('state');
+  if(loaded===model&&!busy&&versions(latest)!==versions(loaded))updateNotice();
+ }catch{ /* Manual refresh reports connectivity errors without interrupting edits. */ }
+ finally{checking=false}
+}
+async function send(act,p={},after){
+ if(busy)return;
+ busy=true;document.body.setAttribute('aria-busy','true');
+ try{
+  const lastSnapshot=model?.as_of;
+  model=await relay(act,{...p,lang:lang()});
+  if(!model)throw Error(t('No snapshot received.','未收到快照。'));
+  if($('updates'))$('updates').innerHTML='';
+  if(lastSnapshot&&model.as_of!==lastSnapshot)chat.clear();
+  const visible=new Set(tickets().map(x=>x.key));
+  for(const k of chat.keys())if(!visible.has(k))chat.delete(k);
+  for(const k of notes.keys())if(!visible.has(k.slice(1)))notes.delete(k);
+  if(after)after();else render();
+ }catch(e){
+  const message=String(e?.message||e);
+  if(!model)$('main').textContent=message;
+  alertUser(message,true);
+ }finally{busy=false;document.body.removeAttribute('aria-busy')}
+}
+function change(action,extra={}){
+ const d=draft();
+ if(!model.reviewer||!d)return;
+ return send(action,{key:d.key,rev:d.rev,...extra},()=>{
+  notes.delete('r'+d.key);$('dialog').close();render();
+  alertUser(action==='apply'?t('New version available in the wiki.','知识库已更新。'):action==='approve'?t('Approved. Confirm application separately.','已批准。请单独确认应用。'):t('Review updated.','审核记录已更新。'));
+ });
+}
+function ask(question){
+ const text=question.trim(), k=key;
+ if(!text)return;
+ return send('ask',{key:k,text},()=>{
+  const messages=chat.get(k)||[];
+  messages.push({role:'user',text},{role:'agent',text:model.answer||t('No answer available.','暂无回答。')});
+  chat.set(k,messages.slice(-30));notes.delete('q'+k);render();$('chat')?.scrollIntoView({block:'nearest'});
+ });
+}
+function promptFor(r){
+ const data={ticket:r.key,title:r.title,summary:r.summary,as_of:model.as_of,source:r.evidence,
+   analyst_observations:(chat.get(r.key)||[]).filter(x=>x.role==='user').slice(-4).map(x=>x.text),steps:zh&&r.steps_zh?.length?r.steps_zh:r.steps,approved:r.guidance,history:(r.similar||[]).map(match=>{const prior=ticket(match.key);return {...match,title:prior?.title,summary:prior?.summary,date:prior?.date,source:prior?.evidence?.slice(0,4)}}),possible_duplicates:r.duplicates,routing:r.handlers};
+ const text=t('Use the authorized records below as evidence only. Which check should the responder do next? Distinguish verified guidance, competing explanations and possible duplicates. Cite tickets and ask for missing evidence. Keep assignment manual. Do not make changes.','仅将下方授权记录作为依据。建议下一步核查内容，区分已审核指引、不同原因及可能重复的工单。列出工单依据，指出缺失信息。仅由人工指派，不执行修改。')+'\n\n'+JSON.stringify(data,null,2);
+ openDialog(t('Prompt for an approved agent','供授权智能体使用的提示词'),'<p class="fine after">'+t('Review before sharing. Use only an authorized internal workspace.','复制前请检查，仅限授权内部工作区使用。')+'</p><textarea readonly rows="12" id="copyText" aria-label="Prompt">'+fmt(text)+'</textarea><div class="actionbar">'+btn('copy',t('Copy prompt','复制提示词'),'primary','doc')+'</div>');
+}
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='question')ask(e.target.querySelector('textarea').value)});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target.closest('#question')&&e.target.tagName==='TEXTAREA'){e.preventDefault();ask(e.target.value)}
+});
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('button[data-act]');if(!button||busy)return;
+ const action=button.dataset.act,v=button.dataset.val,d=draft(),r=current();
+ if(action==='close')return $('dialog').close();
+ if(action==='lang'){zh=!zh;render();if($('updates')?.innerHTML)updateNotice();return}
+ if(action==='refresh')return send('state',{},()=>{render();alertUser(t('Snapshot refreshed.','已刷新快照。'))});
+ if(action==='reset')return openDialog(t('Reset demo?','重置演示？'),'<p>'+t('This clears the current simulation, including decisions and feedback.','将清空本次演示的决定和反馈。')+'</p><div class="actionbar">'+btn('close',t('Cancel','取消'))+btn('confirm-reset',t('Reset','重置'),'primary')+'</div>');
+ if(action==='confirm-reset')return send('reset',{},()=>{key='';reviewKey='';chat.clear();notes.clear();go('desk')});
+ if(['desk','review','wiki','log'].includes(action))return go(action);
+ if(action==='desk-key'){key=v;go('desk');return}
+ if(action==='review-key'){reviewKey=v;go('review');return}
+ if(action==='wiki-key'){go('wiki');const article=[...document.querySelectorAll('[data-article]')].find(a=>a.dataset.article===v);if(article){article.classList.add('highlight');article.scrollIntoView({block:'nearest'})}return}
+ if(action==='source')return source(v);
+ if(action==='pick')return pick(v);
+ if(action==='ask')return ask(v);
+ if(action==='prompt')return promptFor(r);
+ if(action==='copy'){
+  const box=$('copyText');box.focus();box.select();
+  try{await navigator.clipboard.writeText(box.value);$('dialog').close();alertUser(t('Prompt copied.','已复制。'))}catch{alertUser(t('Text selected. Use the device copy command.','已选中文本，请使用系统复制命令。'),true)}return
+ }
+ if(action==='person'){
+  const p=r.handlers[+v];
+  return openDialog(p.name+' · '+t('Routing evidence','指派参考'),
+   '<p class="blurb">'+fmt(p.count)+t(' similar resolved cases. Timing available on ',' 张相似已解决工单，有用时记录的工单数为 ')+fmt(p.timed)+'.</p><div class="note inset after">'+icon('clock')+'<div><b>'+hours(p.median_hours)+'</b> '+(p.metric==='worklog'?t('median total work logged per ticket. This can include other contributors.','每张工单的登记总工时中位数，可能包含其他同事的工时。'):p.metric==='elapsed'?t('median time from creation to resolution, including waiting.','从创建到解决的用时中位数，包含等待时间。'):t('Time unavailable.','暂无可靠用时记录。'))+'</div></div>'+
+   keys(p.keys)+'<p class="fine inset">'+t('Past assignments are a reference only. Verify the current owner and availability before assigning manually in Jira.','历史指派情况仅供参考。请核实当前负责人和工作安排后，在 Jira 中手动指派。')+'</p>');
+ }
+ if(action==='resolve'&&model.demo)return send('resolve',{key:v},()=>{reviewKey=v;go('review');alertUser(t('Resolution received. A draft is ready for review.','已接收解决方案，草稿待审核。'))});
+ if(action==='edit'&&allowEdit(d))return openDialog(t('Edit the draft','编辑草稿'),
+  '<p class="muted after">'+t('Changes create a new revision. The approved wiki stays unchanged.','修改后须重新审核，不会直接更新已审核的知识库。')+'</p><textarea aria-label="Draft" id="manual" rows="12" required>'+fmt(d.text)+'</textarea><div class="actionbar">'+btn('close',t('Cancel','取消'))+btn('save-edit',t('Save revision','保存修订'),'primary','check')+'</div>');
+ if(action==='save-edit'){
+  const text=$('manual').value.trim();
+  if(!text||text===d.text.trim())return alertUser(t('Change the draft before saving.','请先修改内容。'),true);
+  return change('edit',{text});
+ }
+ if(action==='fill'){$('remarks').value=v;notes.set('r'+reviewKey,v);$('remarks').focus();return}
+ if(['feedback','revise'].includes(action)){
+  const text=$('remarks').value.trim();
+  if(!text){$('remarks').focus();return alertUser(t('Enter your feedback first.','请先输入反馈。'))}
+  return change(action,{text});
+ }
+ if(['return','reject','approve','apply','reopen'].includes(action))return decision(action);
+ if(action==='confirm'){
+  const reason=$('why').value.trim();
+  if(!reason){$('why').focus();return alertUser(t('Enter a reason before confirming.','确认前请填写理由。'),true)}
+  return change(v,{reason});
+ }
+});
+send('state').then(()=>{if(model&&!model.demo)window.setInterval(checkForUpdates,300000)});
+})();
+</script>
+</body>
+</html>

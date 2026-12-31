@@ -53,7 +53,7 @@ def check(cfg):
     if type(cfg['interval_minutes']) is not int or not 5 <= cfg['interval_minutes'] <= 1440:
         raise ValueError('Choose a polling interval of 5 to 1440 minutes.')
     j = cfg['jira']
-    if set(j) - {'kind', 'base_url', 'projects', 'days', 'max_issues', 'auth', 'include_comments'}:
+    if set(j) - {'kind', 'base_url', 'projects', 'days', 'max_issues', 'auth', 'include_comments', 'include_routing'}:
         raise ValueError('Unexpected source setting. Never store credentials in the configuration.')
     validate_jira(j)
     if not (j['auth'] == 'managed' or (j['kind'] == 'datacenter' and j['auth'] == 'prompt')):
@@ -65,7 +65,7 @@ def check(cfg):
 def setup(home):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / 'config.json'
-    if any((home / name).exists() for name in ('config.json', 'relay.sqlite3', DATABASE, 'CaseRelay.html')):
+    if any((home / name).exists() for name in ('config.json', 'relay.sqlite3', DATABASE, 'wiki.sqlite3', 'CaseRelay.html')):
         raise ValueError('Choose a new profile folder. Existing setup left unchanged.')
     print('Read-only Jira setup. Use a restricted folder outside the extracted ZIP.')
     profile = input('Local profile label: ').strip()
@@ -81,7 +81,7 @@ def setup(home):
     projects = input('Approved project keys, separated by commas: ').strip().upper()
     jira = dict(kind=kind, base_url=base, auth=auth, projects=[p.strip() for p in projects.split(',')],
                 days=int(input('Jira lookback days [150]: ').strip() or '150'),
-                max_issues=2000, include_comments=False)
+                max_issues=2000, include_comments=False, include_routing=True)
     cfg = {'profile': profile, 'jira': jira, 'interval_minutes': 15}
     seed = input('Optional absolute path to a reviewed static reference index, or Enter: ').strip().strip('"')
     if seed:

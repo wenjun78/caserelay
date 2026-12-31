@@ -8,6 +8,8 @@ import re
 import sqlite3
 
 import jira_read
+import routing
+import learning
 import knowledge as kb
 import similarity
 
@@ -22,7 +24,7 @@ def safe(line, length=250):
     return kb.scrub(line, length)
 
 
-def summarize(row):
+def summarize(row, track_evidence=False):
     """Keep short reported evidence. Do not store the full API response."""
     if row['status'] not in ('open', 'resolved') or row['id'] != 'jira:' + row['source']:
         raise ValueError('A Jira issue is required.')
@@ -69,7 +71,16 @@ def summarize(row):
                          + [t for c in curated for t in c['tables']])
     record = {k: row[k] for k in ['id', 'source', 'when', 'updated', 'status']}
     record.update(title=title, text=matchtext[:2200], tickets=tickets)
-    return dict(record=record, focus=focus, evidence=curated)
+    packet = dict(record=record, focus=focus, evidence=curated)
+    # Detect changed source wording even beyond the short index preview.
+    if track_evidence and row["status"] == "resolved":
+        focus['evidence_digest'] = sha256(cleaned.encode('utf-8')).hexdigest()
+    if 'routing' in row:
+        packet = routing.enrich(packet, row)
+    # Do not treat a duplicate, cancellation or rejected ticket as a solution.
+    if row.get('excluded_resolution'):
+        packet['focus']['excluded_resolution'] = True
+    return packet
 
 
 def reviewed_seed(path):
@@ -97,6 +108,7 @@ def seed_rows(cards):
 
 def compile_view(packets, seed):
     """Rebuild all links and rankings from the currently visible issues."""
+    routing.decorate(packets)
     ordered = sorted(packets, key=lambda p: (p['record']['updated'], p['record']['id']), reverse=True)
     cards = [c.copy() for c in seed]
     archive = list(seed_rows(seed))
@@ -112,7 +124,7 @@ def compile_view(packets, seed):
         cards.append(main)
         cards.extend(c.copy() for c in item['evidence'])
         # The latest resolution must predate the new case.
-        if row['status'] == 'resolved':
+        if row['status'] == 'resolved' and not main.get('excluded_resolution'):
             archive.append(dict(row, when=row['updated']))
     index = similarity.prepare(archive)
     anchored = kb.arrange(cards)
@@ -133,7 +145,7 @@ def stamp(now):
 
 
 def sync(cfg, home, jira_get, now=None):
-    """Publish a complete refresh and checkpoint only opaque digests and match IDs."""
+    """Refresh a scoped snapshot, stage wiki drafts and checkpoint opaque IDs."""
     home = Path(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     database = home / DATABASE
@@ -150,7 +162,7 @@ def sync(cfg, home, jira_get, now=None):
         if saved and saved[0] != sig:
             raise ValueError('Source settings or identity changed. Use a fresh restricted state directory.')
         seed = reviewed_seed(cfg.get('reviewed_seed'))
-        packets = [summarize(r) for r in jira_read.snapshot(cfg['jira'], jira_get)]
+        packets = [summarize(r, track_evidence=True) for r in jira_read.snapshot(cfg['jira'], jira_get)]
         before = {key: (digest, json.loads(matches)) for key, digest, matches in
                   db.execute('SELECT id,digest,matches FROM seen')}
         current = {}
@@ -183,5 +195,7 @@ def sync(cfg, home, jira_get, now=None):
         # The daily log names only records that are still visible. Removed issues are counted.
         moment = now or datetime.now(timezone.utc)
         log = kb.track(earlier, log, view, moment.astimezone().date().isoformat(), stamp(moment), 'sync')
-        kb.write_index(view, target, True, relay=stats, changes=log)
+        # Coordinate the human review inbox with the same complete snapshot.
+        learning.refresh(home, view, stats, lambda: kb.write_index(
+            view, target, True, relay=stats, changes=log))
     return stats

@@ -5,6 +5,17 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent.parent
 FILES = """
 SKILL.md
+references/desk.md
+references/workspace.html
+references/desk-demo.html
+scripts/desk.py
+scripts/learning.py
+scripts/guide.py
+scripts/routing.py
+scripts/tests/test_desk.py
+scripts/tests/test_learning.py
+scripts/tests/test_routing.py
+scripts/tests/test_guide.py
 references/CaseRelay_Demo.html
 references/review.md
 references/review-demo.html
@@ -109,6 +120,12 @@ def build(review_only=False):
                 core, divider, _ = data.decode('utf-8').partition('## Optional workflows in the full package')
                 if not divider:
                     raise ValueError("Missing boundary for the review edition.")
+                start, sep, rest = core.partition('## Jira case guidance and continuous learning')
+                _, end, remainder = rest.partition('## Standalone wiki review')
+                if not sep or not end:
+                    raise ValueError("Missing workspace boundary.")
+                core = start + '## Start here' + remainder
+                core = core.replace(core.splitlines()[2], 'description: Review a proposed support-wiki change against incident evidence before a human decision. Use for CaseRelay, proposed fixes, missing conditions, conflicting rules, duplicate notes, source checks and the daily decision log. Also use for 工单接力、知识审稿、知识去重、核对原文、审批记录 and 变更日志.',1)
                 data = (core.replace('name: caserelay\n', 'name: caserelay-review\n',1).rstrip()+'\n').encode()
             entry = ZipInfo(relative, date_time=(2025, 1, 1, 0, 0, 0))
             entry.create_system = 3
@@ -121,5 +138,7 @@ def build(review_only=False):
 
 
 if __name__ == "__main__":
+    from build_desk import build as render_desk
+    render_desk(ROOT / 'references' / 'desk-demo.html')
     build()
     build(review_only=True)
