@@ -92,6 +92,59 @@ class Guide(unittest.TestCase):
             case=dict(self.case, title=title, summary='')
             self.assertIn(answer_fragment, guide.answer(case,self.tickets,'What should I check?'))
 
+    def test_every_recorded_cause_is_a_lead(self):
+        def solved(key, cause, check):
+            return dict(key=key, status='resolved', date='2026-06-01', title='WMS orders stuck in the shipping queue',
+                        summary='MY orders stayed in the shipping queue.',
+                        evidence=[dict(line=1, field='Symptom', text='Symptom: Orders stayed in the shipping queue.'),
+                                  dict(line=2, field='Root cause', text='Root cause: ' + cause),
+                                  dict(line=3, field='Verification', text='Verification: ' + check)])
+        case = dict(key='OPS-820', status='open', date='2026-06-13', title='WMS orders stuck in the shipping queue',
+                    summary='MY orders have stayed in the shipping queue since 08:00.', evidence=[],
+                    similar=[dict(key='OPS-801', matched=['order', 'queue'], differences=[])], duplicates=[], handlers=[])
+        carrier = solved('OPS-801', 'The carrier label service was down.', 'Checked the carrier service status page.')
+        count = solved('OPS-802', 'A stock count held the warehouse lock.', 'Checked whether a stock count was open.')
+        repeat = solved('OPS-803', 'Carrier label service outage.', 'Checked the carrier service status page.')
+        steps = guide.advise(case, [case, carrier, count, repeat], [])['steps']
+        self.assertIn('Earlier tickets with this symptom record 2 different causes. Find out which one applies before you act.', steps)
+        self.assertIn('Lead · OPS-801 — The carrier label service was down. Recorded check: Checked the carrier service status page.', steps)
+        self.assertIn('Lead · OPS-802 — A stock count held the warehouse lock. Recorded check: Checked whether a stock count was open.', steps)
+        self.assertNotIn('OPS-803', ' '.join(steps))
+        self.assertNotIn('as a lead only', ' '.join(steps))
+        self.assertIn('线索 · OPS-802', ' '.join(guide.advise(case, [case, carrier, count], [], 'zh')['steps']))
+        self.assertIn('Lead · OPS-802', guide.answer(case, [case, carrier, count], 'What should I check next?'))
+        # One recorded cause keeps the single lead. Another project, market or symptom adds none.
+        self.assertIn('Use OPS-801 as a lead only', ' '.join(guide.advise(case, [case, carrier, repeat], [])['steps']))
+        for other in (dict(count, key='OTHER-802'), dict(count, summary='SG orders stayed in the shipping queue.'),
+                      dict(count, title='WMS label printer prints blank pages',
+                           evidence=[dict(line=1, field='Root cause', text='Root cause: The paper roll was loaded upside down.')]),
+                      dict(count, status='open'), dict(count, excluded_resolution=True)):
+            with self.subTest(other=other['key'] + other['title']):
+                self.assertNotIn('different causes', ' '.join(guide.advise(case, [case, carrier, other], [])['steps']))
+        # A cause that approved guidance already covers is not repeated as an unreviewed lead.
+        rule = dict(key='OPS-802', version=1, title='MY WMS orders stuck',
+                    text='Scope: MY WMS\nVerification: Check whether a stock count is open.')
+        advice = guide.advise(case, [case, carrier, count], [rule])
+        self.assertEqual(advice['guidance'], [rule])
+        self.assertNotIn('Lead · OPS-802', ' '.join(advice['steps']))
+
+    def test_approved_page_reaches_the_same_symptom_in_any_subject(self):
+        # OPS-802 is not among the linked matches and shares no weighted vocabulary with the new ticket.
+        old = dict(key='OPS-802', status='resolved', date='2026-06-01', title='WMS orders stuck in the shipping queue',
+                   summary='MY orders stayed in the shipping queue.',
+                   evidence=[dict(line=1, field='Symptom', text='Symptom: Orders stayed in the shipping queue.')])
+        rule = dict(key='OPS-802', version=1, title='MY WMS orders stuck',
+                    text='Scope: MY WMS\nVerification: Check whether a stock count is open.')
+        case = dict(key='OPS-820', status='open', date='2026-06-13', title='WMS orders stuck in the shipping queue',
+                    summary='MY orders have stayed in the shipping queue since 08:00.', evidence=[],
+                    similar=[], duplicates=[], handlers=[])
+        self.assertEqual(guide.advise(case, [case, old], [rule])['guidance'], [rule])
+        for other in (dict(case, title='WMS label printer prints blank pages', summary='MY labels are blank.'),
+                      dict(case, summary='SG orders have stayed in the shipping queue.'),
+                      dict(case, key='OTHER-820')):
+            with self.subTest(other=other['key'] + other['title']):
+                self.assertEqual(guide.advise(other, [other, old], [rule])['guidance'], [])
+
     def test_advice_is_read_only_and_cited(self):
         self.case.update(guide.advise(self.case, self.tickets, [self.rule]))
         before = copy.deepcopy(self.tickets)

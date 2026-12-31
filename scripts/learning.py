@@ -224,21 +224,24 @@ def issues(text, key, sources, prior, original, comparisons=(), revalidate=False
                                     tickets=[key],basis='reported'))
     if evidence:
         try:
-            review_text=re.sub(r'(?im)^(?:instruction|操作指引)\s*[:：]', 'Resolution:',text)
+            review_text=as_rules(text)
             report=editor.review(evidence,review_text,key+'.txt')
             # Similar causes can be different. Use other tickets to challenge broad actions only.
-            if comparisons and re.search(r'(?i)price|cost|charge|价格|成本|收费|报价',review_text):
+            # The symptom lines let the editor decide whether another ticket is the same kind of case.
+            if comparisons:
                 others=[]
                 for related in comparisons:
                     for e in related['evidence']:
-                        if e['field'] in ('Finding','Root cause','Scope'):
+                        if e['field'] in ('Finding','Root cause','Scope','Symptom','Verification'):
                             others.append(kb.card('note',related['title']+' · '+e['field'],
                                 e['text'].partition(': ')[-1],related['key'],'Jira issue',e['line'],
                                 tickets=[related['key']],basis='reported'))
                 if others:
                     for x in editor.review(others,review_text,key+'.txt')['counterexamples']:
                         errors.append(x['existing']['source']+' · '+x['why'])
-            errors.extend(x['why'] for x in report.get('counterexamples',[]))
+            # A cause recorded on this ticket is named, like one from another ticket.
+            errors.extend((x['existing']['source']+' · ' if x['check']=='recorded cause' else '')+x['why']
+                          for x in report.get('counterexamples',[]))
             errors.extend(x['detail'] for x in report.get('contradictions',[]))
         except ValueError:
             errors.append('Supply shorter, reviewable statements.')
@@ -251,26 +254,48 @@ def check_draft(d,original,sources,comparisons):
     d['issues']=issues(d['text'],key,sources,d['before'],original,comparisons,d.get('revalidate',False))
 
 
-def comparison_set(ticket,sources):
+def as_rules(text):
+    # A reviewer's instruction is checked as a rule, like a resolution.
+    return re.sub(r'(?im)^(?:instruction|操作指引)\s*[:：]', 'Resolution:',text)
+
+
+def comparison_set(ticket,sources,general=False):
     # Keep the cross-case check small. Only relevant approved or historical sources
     # in the same project should challenge a new instruction.
     project=ticket['key'].partition('-')[0]
     declared=set(citations(ticket['key'],ticket.get('summary',''),sources))
     for key in declared-{ticket['key']}:
         yield sources[key]
+    recorded=[]
     for item in sources.values():
         if item['key'] in declared or item['key'].partition('-')[0]!=project:
             continue
-        if item['evidence'] and any(e['field'] in ('Finding','Root cause') and
-            (editor._LATE.search(e['text']) or editor._BUNDLED.search(e['text'])) for e in item['evidence']):
+        causes=[e for e in item['evidence'] if e['field'] in ('Finding','Root cause')]
+        if any(editor._LATE.search(e['text']) or editor._BUNDLED.search(e['text']) for e in causes):
             yield item
+        elif causes:
+            recorded.append(item)
+    if general:
+        # Any other ticket with a recorded cause can be a counterexample. Nearest symptom first.
+        seen=editor.words(ticket['title'])
+        recorded.sort(key=lambda item:(-editor.overlap(seen,editor.words(item['title']))[0],item['key']))
+        yield from recorded
 
 
 def comparisons_for(ticket,sources,text):
-    if not editor._PRICE_ACTION.search(text):
+    """Other resolved tickets that may challenge a rule in this draft.
+
+    A pricing action is compared as before. Any rule that claims to cover the
+    symptom is compared with every recorded cause, whatever the subject.
+    """
+    try:
+        general=bool(editor.general_rules(editor.read_note(as_rules(text))))
+    except ValueError:
+        general=False
+    if not (general or editor._PRICE_ACTION.search(text)):
         return []
     result=[]
-    for item in comparison_set(ticket,sources):
+    for item in comparison_set(ticket,sources,general):
         result.append(item)
         if len(result)==40:
             break
@@ -309,6 +334,28 @@ def make_draft(db,ticket,sources,old=None):
     return row
 
 
+def recheck(db,row,ticket,sources):
+    """Show a challenge from a ticket that was resolved after this draft was written.
+
+    Without this the draft stays pending with no issue listed and approval is refused with
+    no visible reason. An approval given before the new evidence does not carry forward.
+    """
+    d=row['draft']
+    if d['status'] not in ('pending','held','approved'):
+        return
+    before=list(d['issues'])
+    check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+    if d['issues']==before:
+        return
+    d['status']='held' if d['issues'] else 'pending'
+    row.pop('approval',None)
+    d['messages']=d['messages'][-80:]+[dict(role='agent',at=stamp(),
+        text='Other resolved tickets changed. The checks on this draft were run again.')]
+    d['rev']=next_revision(db)
+    put(db,d['key'],row)
+    event(db,'CaseRelay',d['key'],'rechecked','Other resolved tickets changed. Review the draft again.',d['rev'])
+
+
 def refresh(home, view, stats, publish):
     """Stage only new resolution evidence. Never auto-approve and never modify Jira."""
     tickets=tickets_from(view)
@@ -337,6 +384,7 @@ def refresh(home, view, stats, publish):
             prior=old.get(key)
             if (prior and prior['source']==_source(ticket) and
                     all(_source(selected[k])==sig for k,sig in prior.get('dependencies',{}).items())):
+                recheck(db,prior,ticket,selected)
                 continue
             label=(key.partition('-')[0],candidate(ticket),_files(ticket))
             if label in known and not prior:

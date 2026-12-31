@@ -39,6 +39,10 @@ references/review.md
 references/review-demo.html
 references/draft-broad.txt
 references/draft-scoped.txt
+references/draft-warehouse-broad.txt
+references/draft-warehouse-scoped.txt
+references/warehouse-sample/OPS-801-queue.txt
+references/warehouse-sample/OPS-802-queue.txt
 references/R1-cells.csv
 references/R2-cells.csv
 references/author.md
@@ -88,6 +92,7 @@ scripts/sql_catalog.py
 scripts/tests/test_changes.py
 scripts/tests/test_contacts.py
 scripts/tests/test_editor.py
+scripts/tests/test_recorded_causes.py
 scripts/tests/test_jira_read.py
 scripts/tests/test_knowledge.py
 scripts/tests/test_similarity.py
@@ -102,6 +107,10 @@ references/review.md
 references/review-demo.html
 references/draft-broad.txt
 references/draft-scoped.txt
+references/draft-warehouse-broad.txt
+references/draft-warehouse-scoped.txt
+references/warehouse-sample/OPS-801-queue.txt
+references/warehouse-sample/OPS-802-queue.txt
 references/wiki-example.md
 references/explorer.html
 references/knowledge-demo.html
@@ -119,6 +128,7 @@ scripts/sql_catalog.py
 scripts/review.py
 scripts/run_tests.py
 scripts/tests/test_review.py
+scripts/tests/test_recorded_causes.py
 """.split()
 
 

@@ -52,6 +52,22 @@ python3 scripts/editor.py references/knowledge-demo.html references/draft-scoped
 
 The first review should cite OPS-104 line 5 and OPS-125 line 6 and hold the draft. The second review should propose inserting a conditional rule. Neither command writes a page. [Stage a proposal, make a decision and inspect the full version history](references/review.md#work-through-one-real-local-approval).
 
+## Try it on another subject
+
+The counterexamples are the cases on record, so the check is not written for pricing. Two fictional warehouse cases share one symptom. One records a carrier outage and the other a stock count.
+
+```sh
+python3 scripts/knowledge.py build references/warehouse-sample warehouse.html
+python3 scripts/editor.py warehouse.html references/draft-warehouse-broad.txt
+python3 scripts/editor.py warehouse.html references/draft-warehouse-scoped.txt
+```
+
+“Whenever orders are stuck in the shipping queue, restart the sync service” is held. The review cites line 4 of OPS-801 and of OPS-802 and gives the check recorded for each cause. The second draft restarts only after confirming that no stock count is open and the carrier label service is up. It is proposed as an edit. The [review guide](references/review.md#the-same-check-on-another-subject) lists what is held and what is not.
+
+Similar tickets, possible duplicates and suggested assignees are found on any subject. A built-in word list for pricing adds weight and is no longer required.
+
+The ticket desk uses the same records to guide the next case. When earlier tickets record several causes for a symptom, an open ticket lists each one as a lead with its recorded check, in place of pointing at one earlier ticket. An approved page reaches a new ticket with the same symptom in any subject, however many tickets came between. Run `python3 scripts/desk.py rehearse` to see the leads on fictional tickets.
+
 ## What can change?
 
 | Action | Effect |
@@ -63,7 +79,7 @@ The first review should cite OPS-104 line 5 and OPS-125 line 6 and hold the draf
 | Apply | A second explicit confirmation creates a local page version. Changed inputs or a competing edit invalidate approval. |
 | Check history | Read daily evidence changes separately from decisions, reasons and the exact applied diff. |
 
-The editor combines bilingual vocabulary, scope and value checks, and specific tests for late releases and bundled cost. It can miss paraphrases, incomplete sources and unfamiliar policy exceptions. A reviewer must confirm the evidence. Source verification compares the complete wording on the cited line. It cannot determine whether a policy is still in force.
+The editor combines bilingual vocabulary, scope and value checks, and a check of every rule against the causes recorded for the same symptom. Late releases and bundled cost keep their own detailed explanations. The editor compares wording within one language, not meaning. It can miss paraphrases, incomplete sources and unfamiliar policy exceptions. A reviewer must confirm the evidence. Source verification compares the complete wording on the cited line. It cannot determine whether a policy is still in force.
 
 ## Choose a package
 

@@ -1,0 +1,6 @@
+Title: WMS orders stuck in the shipping queue
+Date: 2025-07-01
+Symptom: Orders stayed in the shipping queue for MY.
+Root cause: The carrier label service was down.
+Verification: Check the carrier service status page.
+Resolution: Wait for the carrier service, then release the queue.

@@ -159,7 +159,10 @@ def similar(target, archive, limit=3):
         core = hits - _SYSTEM - _ENV
         # Require two distinct substantive clues. A shared project, region,
         # generic failure or template greeting is insufficient.
-        if len(core) < 2 or not any(_weight(t) >= 2 for t in core):
+        # The weighted vocabulary covers a few subjects. Outside it, two titles that
+        # share three substantive words are a clue of the same strength.
+        same_title = len(core & new.title & old.title) >= 3
+        if len(core) < 2 or not (same_title or any(_weight(t) >= 2 for t in core)):
             continue
         if sum(_weight(t) for t in core) < 4:
             continue

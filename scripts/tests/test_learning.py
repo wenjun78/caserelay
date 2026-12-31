@@ -175,6 +175,94 @@ class Learning(unittest.TestCase):
         self.assertIn('OPS-126',str(self.draft()['issues']))
         self.assertIn('parent',str(self.draft()['issues']))
 
+    def test_blanket_instruction_is_challenged_in_any_subject(self):
+        def queue(key,cause,check):
+            return closed(key,summary='MY WMS orders stuck in the shipping queue',
+                description='Scope: MY WMS\nSymptom: Orders stayed in the shipping queue.\n'
+                            f'Root cause: {cause}\nVerification: {check}')
+        self.sync(queue('OPS-801','The carrier label service was down.','Checked the carrier service status page.'),
+                  queue('OPS-802','A stock count held the warehouse lock.','Checked whether a stock count was open.'))
+        text=self.draft('OPS-801')['text']
+        self.assertEqual(self.draft('OPS-801')['status'],'pending')
+        self.act('edit','OPS-801',text=text+
+                 '\nInstruction: Always restart the sync service when orders are stuck in the shipping queue.')
+        held=self.draft('OPS-801')
+        self.assertEqual(held['status'],'held')
+        self.assertIn('OPS-802 · ',str(held['issues']))
+        self.assertIn('A stock count held the warehouse lock.',str(held['issues']))
+        self.assertIn('OPS-801 · ',str(held['issues']))
+        with self.assertRaises(ValueError):
+            self.act('approve','OPS-801')
+        # A case instruction, a check and a rule that names both causes are not blanket rules.
+        for line in ('Instruction: Restart the sync service.',
+                     'Instruction: Check the carrier service status page first.',
+                     'Instruction: Restart the sync service only after confirming that no stock count is open '
+                     'and the carrier label service is up.'):
+            self.act('edit','OPS-801',text=text+'\n'+line)
+            self.assertEqual(self.draft('OPS-801')['status'],'pending',line)
+        self.act('approve','OPS-801')
+        self.assertEqual(self.draft('OPS-801')['status'],'approved')
+
+    def test_approved_page_and_recorded_causes_reach_a_new_ticket_in_any_subject(self):
+        causes=[('The carrier label service was down.','Checked the carrier service status page.'),
+                ('A stock count held the warehouse lock.','Checked whether a stock count was open.'),
+                ('The picking wave was never released.','Checked the wave release log.'),
+                ('The dock printer queue was full.','Checked the dock printer queue.'),
+                ('The label template was missing for the carrier.','Checked the label template list.')]
+        title='MY WMS orders stuck in the shipping queue'
+        cases=[closed(f'OPS-{801+n}',summary=title,created=f'2026-11-{10+n}T06:05:00.000+0800',
+                      updated=f'2026-11-{10+n}T09:30:00Z',
+                      description=f'Scope: MY WMS\nSymptom: Orders stayed in the shipping queue.\n'
+                                  f'Root cause: {cause}\nVerification: {check}')
+               for n,(cause,check) in enumerate(causes)]
+        fresh=issue('OPS-899',summary=title,description='Orders have stayed in the shipping queue since 08:00 for MY.',
+                    created='2026-12-02T06:05:00.000+0800',updated='2026-12-02T09:30:00Z')
+        self.sync(*cases,fresh)
+        self.act('approve','OPS-801')
+        self.act('apply','OPS-801')
+        ticket=next(t for t in self.state(False)['tickets'] if t['key']=='OPS-899')
+        # The oldest ticket is outside the three closest matches. Its approved page still applies.
+        self.assertNotIn('OPS-801',[h['key'] for h in ticket['similar']])
+        self.assertEqual([g['key'] for g in ticket['guidance']],['OPS-801'])
+        steps=' '.join(ticket['steps'])
+        self.assertIn('Approved guidance · OPS-801 v1',steps)
+        self.assertIn('record 4 different causes. The three closest are listed.',steps)
+        self.assertEqual(steps.count('Lead · OPS-'),3)
+        self.assertNotIn('Lead · OPS-801',steps)
+
+    def test_later_ticket_challenges_an_open_draft_where_the_reviewer_can_see_it(self):
+        def queue(key,cause,day):
+            return closed(key,summary='MY WMS orders stuck in the shipping queue',
+                created=f'2026-11-{day}T06:05:00.000+0800',updated=f'2026-11-{day}T09:30:00Z',
+                description='Scope: MY WMS\nSymptom: Orders stayed in the shipping queue.\n'
+                            f'Root cause: {cause}\nVerification: Checked the status page.')
+        first=queue('OPS-801','The carrier label service was down.',10)
+        later=queue('OPS-802','A stock count held the warehouse lock.',12)
+        self.sync(first)
+        # The fix for this ticket, written as a rule for every case. Nothing on record contradicts it yet.
+        self.act('edit','OPS-801',text=self.draft('OPS-801')['text']+
+                 '\nInstruction: Always wait for the carrier label service when orders are stuck.')
+        self.assertEqual((self.draft('OPS-801')['status'],self.draft('OPS-801')['issues']),('pending',[]))
+        self.act('approve','OPS-801')
+        self.sync(first,later)
+        held=self.draft('OPS-801')
+        self.assertEqual(held['status'],'held')
+        self.assertIn('OPS-802 · ',held['issues'][0])
+        self.assertIn('A stock count held the warehouse lock.',held['issues'][0])
+        self.assertIn('checks on this draft were run again',held['messages'][-1]['text'])
+        self.assertIn('rechecked',[e['event'] for e in self.state()['log']])
+        # The approval given before the new evidence does not carry forward.
+        for action in ('approve','apply'):
+            with self.assertRaises(ValueError):
+                self.act(action,'OPS-801')
+        self.assertFalse(self.state(False)['wiki'])
+        # An unchanged snapshot changes nothing. Withdrawing the later ticket lifts the hold.
+        revision=held['rev']
+        self.sync(first,later)
+        self.assertEqual(self.draft('OPS-801')['rev'],revision)
+        self.sync(first)
+        self.assertEqual((self.draft('OPS-801')['status'],self.draft('OPS-801')['issues']),('pending',[]))
+
     def test_failed_sync_leaves_review_intact(self):
         self.sync(closed())
         before=self.state()

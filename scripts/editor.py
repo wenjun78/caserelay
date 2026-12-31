@@ -52,7 +52,7 @@ _ACTION = re.compile(
     r"(?i)\b(?:refresh|re-?run|restart|delete|remove|update|resend|republish|re-?import|reload|"
     r"clear|reset|rollback|roll back|redeploy|recalculate|resubmit)\b|刷新|重跑|重启|删除|重新导入|重置|回滚")
 _CONDITION = re.compile(
-    r"(?i)\b(?:if|when|only|after|once|unless|provided|until|before|where)\b|如果|当|仅|之后|以后|除非|只有")
+    r"(?i)\b(?:if|when|whenever|only|after|once|unless|provided|until|before|where)\b|如果|当|仅|之后|以后|除非|只有")
 _FILE_NAME = re.compile(r"(?i)\.(?:txt|md|sql|html?|csv|json|py|js|zip|pdf|docx?|xlsx?|eml|png|jpe?g|log)$")
 _VALUES = (
     ('time', re.compile(r"(?<![\d:.])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])")),
@@ -115,8 +115,9 @@ def _source_scopes(cards):
     return {key: _scope(' '.join(lines)) for key, lines in contexts.items()}
 
 
-# These patterns describe a single operational risk. Other domains still get
-# the general checks for values, polarity, ownership and missing conditions.
+# These patterns describe a single operational risk and give it a specific explanation.
+# Every domain gets the general checks for values, polarity, ownership and missing conditions,
+# and the check further down that holds a rule against the causes recorded for its symptom.
 _PRICE_ACTION = re.compile(
     r'(?i)\b(?:request|obtain|add|enter|apply|charge|bill|quote|raise|submit|create|seek|ask for)\w*\s+'
     r'(?:(?:a|an|the|new|another|individual|extra|separate|standalone|component|additional|fresh|replacement)\s+){0,5}'
@@ -329,7 +330,9 @@ def disagreement(new, old, new_label='', old_label=''):
             if x in a and y in b and x not in b and y not in a:
                 reasons.append(dict(type='opposite term',
                                     detail=f'proposed "{a[x]}", existing "{b[y]}"'))
-    if negated(new) != negated(old) and overlap(set(a), set(b))[0] >= 0.5:
+    warning = LIMIT - {'scope', '范围'}
+    if (negated(new) != negated(old) and overlap(set(a), set(b))[0] >= 0.5
+            and (new_label in warning) == (old_label in warning)):
         reasons.append(dict(type='opposite statement',
                             detail='one statement is negated and the other is not'))
     return reasons
@@ -505,6 +508,269 @@ def _other_causes(note, cards, settled):
                               check=ref(checks[0]) if checks else None,
                               same_ticket=bool(note['identity'] & set(best['tickets']))))
     return found
+
+
+# ---- One rule, several recorded causes ---------------------------------------
+# The patterns near the top of this file explain one known risk in detail. The check
+# below needs no patterns for a domain. Its counterexamples are the cases on record.
+# Only words that say when a rule applies. "Reset each order" and "remove any stale entry" do not.
+_UNIVERSAL = re.compile(
+    r"(?i)\b(?:always|whenever|every time|each time|any time|anytime|in all cases|in every case|"
+    r"without exception)\b|一律|凡是|每当|每次|总是|任何情况|所有情况|只要|均需|务必")
+_REGARDLESS = re.compile(
+    r"(?i)\b(?:regardless(?: of)?|irrespective(?: of)?|no matter|whether or not|in any case|"
+    r"even (?:if|when|though|while))\b|无论|不管|不论|即使|哪怕")
+# A clause that sets something aside. "Without" does not make a rule universal, so it is kept apart.
+_DISMISS = re.compile(_REGARDLESS.pattern + r"|(?i:\bwithout\b)|无需|不必|不用")
+_PROHIBIT = re.compile(
+    r"(?i)\b(?:do not|don't|never|must not|mustn't|should not|shouldn't|shall not|cannot|can't|may not|"
+    r"not to|avoid|no need to|refrain from)\b|不要|不得|禁止|不应|切勿|不能|不可|避免|请勿")
+_OPENS = re.compile(
+    r"(?i)\b(?:only (?:after|if|once|when|where|while)|if|when(?:ever)?|once|after|unless|provided(?: that)?|"
+    r"until|before|where|while|during|as long as|in case(?: of)?|every time|each time|any time)\b")
+_ZH_PART = re.compile(r"[^，,；;。：:]+")
+_ZH_OPEN = re.compile(r"^\s*(?:并且|而且|并|且)?(?:如果|若是|假如|每当|凡是|一旦|只有|仅在|除非|只要|当|若)")
+_ZH_CLOSE = re.compile(r"(?:的时候|的情况下|情况下|的话|之后|以后|之前|时|后)\s*$")
+_CLAUSE_END = re.compile(r"[,;:，；：]|\bthen\b")
+_INSTRUCTION = re.compile(r"(?i)^(?:(?:please\s+)?(?:always|never)\b|请?务必)")
+# A reviewer's instruction line. It is not one of the index fields, so the note reader leaves its label in the text.
+_INSTRUCTION_LINE = re.compile(r"(?i)^(?:instructions?|rule|policy|guidance|操作指引|操作说明|指引|规则)\s*[:：]\s*(?=\S)")
+# An action that finds out which case this is. Unlike a fix, it is safe to do every time.
+_DIAGNOSTIC = re.compile(
+    r"(?i)\b(?:check|compare|confirm|verify|inspect|examine|review|look (?:at|for|up|into)|find out|"
+    r"see (?:if|whether)|identify|determine|trace|ask)\b|检查|核对|核实|确认|查看|比较|对比|排查")
+_CJK = re.compile(r"[\u3400-\u9fff]")
+# Words that describe any case. They cannot tell one recorded cause from another.
+_PLAIN = {stem(w) for w in sim._GENERIC} | {stem(w) for w in (
+    'happen occur appear recur arise persist again see seen show shown notice observe return time first '
+    'confirm verify compare ensure sure make whether already just instruction rule policy guidance').split()} | set(
+    '服务 系统 问题 数据 检查 确认 是否 需要 进行 情况 出现 发生 时候 之后 以后 然后 如果 一律 必须 应该 可以 处理'.split())
+
+
+def _rule_parts(sentence, symptom=frozenset()):
+    """Split a rule into when it applies, what it tells the reader to do, and what it sets aside.
+
+    A clause opened by "even if", "regardless of" or "without" is not a condition. It names something
+    the rule ignores. "When orders are stuck restart the service" has no comma to end the clause. With
+    the symptom wording given, a clause that opens the sentence by restating the symptom ends where that stops.
+    """
+    spans, ignored = [], []
+    for match in _DISMISS.finditer(sentence):
+        stop = _CLAUSE_END.search(sentence, match.end())
+        ignored.append((match.start(), match.end(), stop.start() if stop else len(sentence)))
+
+    def set_aside(position):
+        return any(begin <= position < stop for begin, _, stop in ignored)
+
+    for match in _OPENS.finditer(sentence):
+        if set_aside(match.start()):
+            continue
+        stop = _CLAUSE_END.search(sentence, match.end())
+        finish = stop.start() if stop else len(sentence)
+        later = [begin for begin, _, _ in ignored if match.end() <= begin < finish]
+        if later:
+            finish = min(later)
+        if symptom and not stop and not later and not words(sentence[:match.start()]):
+            seen, pieces = 0, list(re.finditer(r'\S+', sentence[match.end():]))
+            for number, piece in enumerate(pieces):
+                found = words(piece.group())
+                if found - symptom - _PLAIN:
+                    if seen >= 2 and number:
+                        finish = match.end() + piece.start()
+                    break
+                seen += len(found & symptom)
+        spans.append((match.start(), match.end(), finish, finish))
+    for part in _ZH_PART.finditer(sentence):
+        # A Chinese clause is marked at its start, at its end, or both. Keep its words, not the markers.
+        opened, closed = _ZH_OPEN.search(part.group()), _ZH_CLOSE.search(part.group())
+        if _CJK.search(part.group()) and (opened or closed) and not set_aside(part.start()):
+            spans.append((part.start(), part.start() + (opened.end() if opened else 0),
+                          part.start() + (closed.start() if closed else len(part.group())), part.end()))
+    conditions = ' '.join(sentence[body:finish] for _, body, finish, _ in spans)
+    dismissed = ' '.join(sentence[body:stop] for _, body, stop in ignored)
+    action, at = [], 0
+    for begin, stop in sorted([(span[0], span[3]) for span in spans] + [(begin, stop) for begin, _, stop in ignored]):
+        action.append(sentence[at:max(at, begin)])
+        at = max(at, stop)
+    action.append(sentence[at:])
+    return conditions, ' '.join(action), dismissed
+
+
+def _mentions(shared):
+    """One shared word, or two shared two-character pieces of Chinese text."""
+    pieces = sum(1 for t in shared if _CJK.match(t))
+    return len(shared) - pieces + pieces // 2
+
+
+def _is_rule(claim):
+    """A sentence that tells the next analyst what to do."""
+    if claim['label'] in SYMPTOM | CAUSE | VERIFY | LIMIT | {'contact'}:
+        return False
+    text = claim['text']
+    return bool(claim['label'] in FIX | {'instruction'} or _ACTION.search(text) or _pricing_action(claim)
+                or _INSTRUCTION.search(text))
+
+
+def general_rules(note):
+    """Rules that claim to cover a symptom, not one diagnosed case.
+
+    A note that records its own cause is a case report, so its fix is read as applying
+    to that cause. A word such as "always" or "whenever" removes that reading.
+    """
+    own_cause = any(c['label'] in CAUSE for c in note['claims'])
+    rules = []
+    for claim in note['claims']:
+        prefix = _INSTRUCTION_LINE.match(claim['text']) if not claim['label'] else None
+        if prefix:
+            # Judge the instruction by its own words. The label would count as wording of the rule.
+            claim = dict(claim, label='instruction', text=claim['text'][prefix.end():])
+        if _is_rule(claim) and (not own_cause or _UNIVERSAL.search(claim['text']) or _REGARDLESS.search(claim['text'])):
+            rules.append(claim)
+    return rules
+
+
+def _distinct(text, common):
+    """Wording that could identify a cause: not the symptom, not filler, not a single character."""
+    return {t for t in words(text) - common - _PLAIN if not (len(t) == 1 and _CJK.match(t))}
+
+
+def _cases(cards):
+    """Group records by source: what was seen, the recorded causes and the recorded checks."""
+    groups = defaultdict(list)
+    for card in cards:
+        if card['kind'] == 'note':
+            groups[card['source']].append(card)
+    for group in groups.values():
+        causes = [c for c in group if _label(c) in CAUSE]
+        if causes:
+            seen = words(' '.join([_subject(group[0])] + [c['summary'] for c in group if _label(c) in SYMPTOM]))
+            yield seen, causes, [c for c in group if _label(c) in VERIFY]
+
+
+def _recorded_causes(rule, stated, cases):
+    """Recorded cases with the symptom this rule is about, one entry per distinct cause."""
+    text = rule['text']
+    told = words(_rule_parts(text)[0]) - _PLAIN
+    matched, common = [], set(stated)
+    for symptom, causes, checks in cases:
+        jaccard, contained, shared = overlap(stated, symptom)
+        if jaccard >= 0.35 or (contained >= 0.6 and len(shared) >= 3) or (len(told) >= 2 and told <= symptom):
+            matched.append((causes, checks))
+            common |= symptom
+    mine, script, recorded = _distinct(text, common), bool(_CJK.search(text)), []
+    for causes, checks in matched:
+        wording = ' '.join(c['summary'] for c in causes)
+        support = ' '.join(c['summary'] for c in checks)
+        if script != bool(_CJK.search(wording)) and not mine & words(wording + ' ' + support):
+            continue  # Another language with no shared term. It cannot be compared by wording.
+        if any(tier(words(wording), words(' '.join(c['summary'] for c in other)))[0] in ('same', 'close')
+               for other, _ in recorded):
+            continue  # The same cause recorded on another case.
+        recorded.append((causes, checks))
+    return common, mine, recorded
+
+
+def _coverage(rule, common, mine, recorded):
+    """Sort the recorded causes by what the rule does with each one.
+
+    named: the condition mentions it, or the action is a check for it. fits: the action is a fix
+    worded like it. ignored: the rule sets it aside. unnamed: the rule does not mention it.
+    """
+    conditions, action, aside = _rule_parts(rule['text'], common)
+    condition, doing, dropped = (_distinct(part, common) for part in (conditions, action, aside))
+    checking = bool(_DIAGNOSTIC.search(action))
+    found = dict(named=[], fits=[], ignored=[], unnamed=[], when=words(conditions), condition=condition)
+    for causes, checks in recorded:
+        marks = _distinct(' '.join(c['summary'] for c in causes), common)
+        support = _distinct(' '.join(c['summary'] for c in checks), common)
+        best = max(causes, key=lambda c: (len(mine & words(c['summary'])), c['id']))
+        # The action may be the recorded check itself: most of that check's wording, not one shared word.
+        is_check = _mentions(doing & support) >= 2 and len(doing & support) >= 0.75 * len(support)
+        if _mentions(dropped & marks) or _mentions(dropped & (marks | support)) >= 2:
+            kind = 'ignored'
+        elif (_mentions(condition & marks) or _mentions(condition & (marks | support)) >= 2 or is_check
+              or (checking and _mentions(doing & marks))):
+            kind = 'named'
+        else:
+            # A fix worded like one cause is right for that cause. It says nothing about the others.
+            kind = 'fits' if _mentions(doing & marks) else 'unnamed'
+        found[kind].append((best, checks[0]['summary'] if checks else ''))
+    return found
+
+
+def _blanket_rules(note, cards, settled=()):
+    """Hold a rule that gives one action for a symptom whose recorded cases have other causes.
+
+    Returns (counterexamples, causes the rule covers, causes it leaves out without being held).
+    A rule is held in three situations. It says it always applies, or its only condition restates
+    the symptom, and a recorded cause is not mentioned. It sets a recorded cause aside ("even if",
+    "without waiting for"). Or the note gives no cause of its own, the rule has no condition, and
+    two or more recorded causes are not mentioned.
+    A rule whose condition names a recorded cause, whose action is a check for one, or that depends
+    on some other condition, is not held. Sentences on one line are read together.
+    Wording is compared, not meaning, and only within one language.
+    """
+    rules = general_rules(note)
+    if not rules:
+        return [], [], []
+    own_cause = any(c['label'] in CAUSE for c in note['claims'])
+    stated = words(' '.join([note['title']] + [c['text'] for c in note['claims'] if c['label'] in SYMPTOM]))
+    cases = list(_cases(cards))
+    judged, together = [], defaultdict(set)
+    for rule in rules:
+        if _PROHIBIT.search(_rule_parts(rule['text'])[1]):
+            continue  # A prohibition is the cautious direction. It is left to the reviewer.
+        common, mine, recorded = _recorded_causes(rule, stated, cases)
+        if recorded:
+            found = _coverage(rule, common, mine, recorded)
+            for kind in ('unnamed', 'fits'):
+                # Named by the known patterns earlier in the review.
+                moved = [e for e in found[kind] if (rule['line'], e[0]['source']) in settled]
+                found[kind] = [e for e in found[kind] if e not in moved]
+                found['named'].extend(moved)
+            together[rule['line']].update(cause['source'] for cause, _ in found['named'])
+            judged.append((rule, common, found))
+    failed, satisfied, left_out = [], [], []
+
+    def item(rule, cause, why, check=''):
+        return dict(line=rule['line'], claim=rule['text'], check='recorded cause', existing=ref(cause),
+                    existing_text=cause['summary'], why=why + (f' Recorded check: "{check}"' if check else ''))
+
+    for rule, common, found in judged:
+        text = rule['text']
+        # "First sign out. If that fails, check the role." is one instruction. A cause that one
+        # sentence of the line names is not held against the sentence beside it.
+        covered = together[rule['line']]
+        unnamed = [e for e in found['unnamed'] if e[0]['source'] not in covered]
+        named, fits, when, condition = found['named'], found['fits'], found['when'], found['condition']
+        satisfied.extend(item(rule, cause, 'The rule mentions this recorded cause or its check.') for cause, _ in named)
+        satisfied.extend(item(rule, cause, 'The action is worded like this recorded cause.') for cause, _ in fits)
+        failed.extend(item(rule, cause, f'The rule sets aside a cause that a recorded case had: "{cause["summary"]}" '
+                           'Remove that clause, or say what makes the action safe in that case.', check)
+                      for cause, check in found['ignored'][:3])
+        # "When orders are stuck" restates the symptom. It does not say which case the rule is for.
+        # One word of its own is allowed, because the same symptom is rarely worded the same way twice.
+        told = when - _PLAIN
+        restates = bool(when) and (not condition or (len(told & common) >= 2 and 3 * len(told - common) <= len(told)))
+        declared = bool(_UNIVERSAL.search(text) or _REGARDLESS.search(text) or restates)
+        depends = bool(condition) and not restates  # on something other than the symptom
+        blanket = bool(unnamed) and not named and not covered and (
+            _REGARDLESS.search(text) or (not depends and (
+                declared or (not own_cause and not when and not fits and len(unnamed) >= 2))))
+        if not blanket:
+            left_out.extend(dict(line=rule['line'], claim=text, existing_cause=cause['summary'], existing=ref(cause),
+                                 existing_check=check) for cause, check in unnamed[:3])
+            continue
+        for cause, check in unnamed[:3]:
+            failed.append(item(
+                rule, cause,
+                f'A recorded case with this symptom had a cause that this rule does not mention: "{cause["summary"]}" '
+                'Say when the rule applies, or add the check that tells the cases apart.'
+                if len(unnamed) == 1 else
+                f'This symptom has {len(unnamed) + len(fits)} recorded causes and the rule gives one action for all of them. '
+                f'One is: "{cause["summary"]}" Say which cause the rule applies to, or add the check that tells them apart.',
+                check))
+    return failed, satisfied, left_out
 
 
 def _missing(note, related, cards, competing):
@@ -699,6 +965,12 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
     repeats, conflicts, fresh, on_record = [], [], [], []
     different_scope = []
     counterexamples, safeguards = _counterexamples(note, cards, scope, sources)
+    # The patterns above explain one known risk in detail. The next check needs none:
+    # its counterexamples are the cases on record, so it covers other wording and other domains.
+    cited = {(c['line'], c['existing']['source']) for c in counterexamples + safeguards}
+    general, named, left_out = _blanket_rules(note, comparable, {(c['line'], c['existing']['source']) for c in safeguards})
+    counterexamples.extend(c for c in general if (c['line'], c['existing']['source']) not in cited)
+    safeguards.extend(c for c in named if (c['line'], c['existing']['source']) not in cited)
     owner_repeats, owner_conflicts, withdrawals, beside = _owners(note, cards)
     settled = {r['line'] for r in owner_repeats} | {c['line'] for c in owner_conflicts}
     for claim in note['claims']:
@@ -762,6 +1034,8 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
                                   existing_text=item['existing_cause'], existing=item['existing']))
     held = {c['line'] for c in conflicts + counterexamples}
     gaps = _missing(note, related, comparable, competing)
+    listed = {c['existing']['source'] for c in counterexamples + competing}
+    left_out = [c for c in left_out if c['existing']['source'] not in listed]
     if note['withheld']:
         gaps.append(dict(what='withheld text', why='Remove sensitive text or shorten long claims before review.', see=None))
     if page is not None:
@@ -796,10 +1070,10 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
     return dict(
         verdict=verdict,
         counterexamples=counterexamples, safeguards=safeguards, scope_differences=different_scope,
-        counts=dict(duplicates=len(repeats), contradictions=len(conflicts), other_causes=len(competing),
+        counts=dict(duplicates=len(repeats), contradictions=len(conflicts), other_causes=len(competing) + len(left_out),
                     missing=len(gaps), new=len(fresh), on_record_conflicts=len(on_record)),
         placement=place, duplicates=repeats, contradictions=conflicts, on_record_conflicts=on_record,
-        other_causes=[{k: v for k, v in item.items() if k != 'check'} for item in competing],
+        other_causes=[{k: v for k, v in item.items() if k != 'check'} for item in competing] + left_out,
         withdrawals=withdrawals, missing=gaps,
         new=[dict(line=c['line'], claim=c['text'], nearest=c.get('nearest')) for c in fresh],
         tables=dict(known=[t for t in note['tables'] if t in known],

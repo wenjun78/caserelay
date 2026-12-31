@@ -133,6 +133,28 @@ class RoutingTests(unittest.TestCase):
                          issue('OPS-7',summary='Please help',description=None)])
         self.assertEqual(none['OPS-6']['duplicates'],[])
 
+    def test_other_subjects_need_no_built_in_vocabulary(self):
+        title='Finance user cannot open the month-end report'
+        brief='The user gets access denied when opening the month-end report in BI.'
+        target=issue('OPS-500',summary=title,description=brief+' User U-7712.')
+        same=issue('OPS-501',summary=title,description=brief+' User U-7712.')
+        other_user=issue('OPS-502',summary=title,description=brief+' User U-9001.')
+        other_text=issue('OPS-503',summary=title,description='The report opens and shows last month.')
+        done=[closed(n,summary=title,description=brief+'\nResolution: Restored the report role.') for n in (1,2)]
+        unrelated=closed(3,'Lin Mei','anon-b',summary='Label printer prints blank pages',
+                         description='The dock printer prints blank labels.')
+        other_market=closed(4,'Chris Grey','anon-c',summary='SG '+title,description='SG. '+brief)
+        view,_=snapshot([target,same,other_user,other_text,*done,unrelated])
+        self.assertEqual([d['key'] for d in view['OPS-500']['duplicates']],['OPS-501'])
+        self.assertEqual([(h['name'],h['count'],h['keys']) for h in view['OPS-500']['handlers']],
+                         [('Ada Tan',2,['OPS-2','OPS-1'])])
+        # The same headline alone is still not a duplicate, in any subject.
+        bare,_=snapshot([issue('OPS-6',summary=title,description=None),issue('OPS-7',summary=title,description=None)])
+        self.assertEqual(bare['OPS-6']['duplicates'],[])
+        # A resolution recorded for another market does not suggest an assignee for this one.
+        my,_=snapshot([issue('OPS-500',summary='MY '+title,description='MY. '+brief),other_market,*done])
+        self.assertEqual([h['name'] for h in my['OPS-500']['handlers']],['Ada Tan'])
+
     def test_possible_duplicates_are_references_only(self):
         same=issue('OPS-501',summary=TITLE,description=BRIEF)
         unrelated=issue('OPS-502',summary=TITLE,description='Missing cost in a different batch')

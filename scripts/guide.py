@@ -64,6 +64,7 @@ class _Prepared:
     """Scoped to one authorized snapshot. Discard after preparing the ticket views."""
     def __init__(self, tickets, wiki):
         self.rows = {}
+        self.symptoms = {}
         self.postings = defaultdict(list)
         archive = {c['key']: c for c in tickets if c['status'] == 'resolved'}
         for rule in wiki:
@@ -82,13 +83,59 @@ class _Prepared:
             scope = {k: declared[k] or values for k, values in original.items()}
             words, _ = sim._features(rule['title'] + ' ' + source)
             self.rows[key] = (rule, scope, words, _qualifiers(restriction, rule['text']))
+            self.symptoms[key] = editor.words(_seen(archive[key]))
             for term in words - sim._SYSTEM - sim._ENV:
                 self.postings[term].append(key)
+        # Resolved tickets that record a cause. They can be leads for a new ticket with the same symptom.
+        self.cases = []
+        for key, case in archive.items():
+            cause = _stated(case, ('Root cause', 'Finding'))
+            if cause and not case.get('excluded_resolution'):
+                self.cases.append((key, editor.words(_seen(case)), editor._scope(_text(case)),
+                                   cause, _stated(case, ('Verification',)), editor.words(cause)))
 
 
 def prepare(tickets, wiki):
     """Build once per refresh or use plain lists when advising a single ticket."""
     return wiki if isinstance(wiki, _Prepared) else _Prepared(tickets, wiki)
+
+
+def _stated(ticket, fields):
+    """The first statement a ticket records under one of these fields, without its label."""
+    return next((e['text'].partition(': ')[2] for e in ticket.get('evidence', []) if e.get('field') in fields), '')
+
+
+def _seen(ticket):
+    return ticket['title'] + ' ' + _stated(ticket, ('Symptom',))
+
+
+def _leads(ticket, tickets, wiki, guidance=()):
+    """Different causes that earlier resolved tickets record for the same symptom, each with its recorded check.
+
+    Ticket notes are not reviewed. They are leads for the analyst, never guidance.
+    A cause already covered by approved guidance for this ticket is left out.
+    """
+    index = prepare(tickets, wiki)
+    skip = {rule['key'] for rule in guidance} | {ticket['key']}
+    project = ticket['key'].partition('-')[0]
+    linked = [hit['key'] for hit in ticket.get('similar', [])]
+    seen, scope = editor.words(_seen(ticket)), editor._scope(_text(ticket))
+    ranked = []
+    for key, symptom, limits, cause, check, wording in index.cases:
+        if key in skip or key.partition('-')[0] != project or editor._apart(scope, limits):
+            continue
+        jaccard, contained, shared = editor.overlap(seen, symptom)
+        if key in linked or jaccard >= 0.35 or (contained >= 0.6 and len(shared) >= 3):
+            ranked.append(((key not in linked, linked.index(key) if key in linked else 0, -jaccard, key),
+                           key, cause, check, wording))
+    found, known = [], []
+    for _, key, cause, check, wording in sorted(ranked):
+        if not any(editor.tier(wording, other)[0] in ('same', 'close') for other in known):
+            found.append((key, cause, check))
+            known.append(wording)
+            if len(found) == 12:
+                break
+    return found
 
 
 def _applicable(ticket, tickets, wiki):
@@ -100,6 +147,7 @@ def _applicable(ticket, tickets, wiki):
     terms = {s.casefold() for s in _terms(text)}
     project = ticket['key'].partition('-')[0]
     words, _ = sim._features(text)
+    seen = editor.words(_seen(ticket))
     overlap = Counter(k for term in words for k in index.postings.get(term, ()))
     pool = {k for k, n in overlap.items() if n >= 3} | (linked & index.rows.keys())
     ranked = []
@@ -112,7 +160,11 @@ def _applicable(ticket, tickets, wiki):
             continue
         evidence = (words & other) - sim._SYSTEM - sim._ENV
         weight = sum(sim._weight(w) for w in evidence)
-        if key not in linked and (weight < 8 or not evidence & (sim._TOPIC | sim._MECHANISM)):
+        # The weights favour a known vocabulary. In any other subject an approved page would stop
+        # reaching new tickets once it fell out of the three closest matches. The same symptom is enough.
+        jaccard, contained, shared = editor.overlap(seen, index.symptoms[key])
+        same_symptom = jaccard >= 0.6 or (contained >= 0.8 and len(shared) >= 4)
+        if key not in linked and not same_symptom and (weight < 8 or not evidence & (sim._TOPIC | sim._MECHANISM)):
             continue
         if words & sim._TOPIC and other & sim._TOPIC and not evidence & sim._TOPIC:
             continue
@@ -121,7 +173,7 @@ def _applicable(ticket, tickets, wiki):
     return [{k: r[k] for k in ('key', 'title', 'text', 'version')} for _, r in ranked[:3]]
 
 
-def _steps(ticket, guidance, lang):
+def _steps(ticket, guidance, lang, leads=()):
     t = _tr(lang)
     text = _text(ticket)
     words, _ = sim._features(text)
@@ -161,7 +213,17 @@ def _steps(ticket, guidance, lang):
     else:
         steps.append(t('Collect one affected example, its timestamp and environment. Compare expected and observed results with a working example.',
                        '收集一个受影响的实例、时间和环境，并对照正常实例核实预期与实际结果。'))
-    if ticket.get('similar') and not guidance:
+    if len(leads) >= 2:
+        # One earlier ticket anchors the analyst on one explanation. Show the recorded causes instead.
+        more = len(leads) > 3
+        steps.append(t(f'Earlier tickets with this symptom record {len(leads)} different causes. '
+                       + ('The three closest are listed. ' if more else '') + 'Find out which one applies before you act.',
+                       f'相同现象的历史工单记录了 {len(leads)} 种不同原因。' + ('以下列出最接近的三种。' if more else '')
+                       + '处理前请先确认属于哪一种。'))
+        steps.extend(t(f'Lead · {key} — {cause}' + (f' Recorded check: {check}' if check else ''),
+                       f'线索 · {key} — {cause}' + (f' 记录的核查：{check}' if check else ''))
+                     for key, cause, check in leads[:3])
+    elif ticket.get('similar') and not guidance:
         key = ticket['similar'][0]['key']
         steps.append(t(f'Use {key} as a lead only. Check which observation would rule out its explanation here.',
                        f'{key} 仅供参考。找出能排除该历史原因的证据。'))
@@ -172,8 +234,9 @@ def _steps(ticket, guidance, lang):
 
 def advise(ticket, tickets, wiki, lang='en'):
     """Return guidance from the current approved page separately from diagnostic hypotheses."""
+    wiki = prepare(tickets, wiki)
     guidance = _applicable(ticket, tickets, wiki)
-    return dict(steps=_steps(ticket, guidance, lang), guidance=guidance)
+    return dict(steps=_steps(ticket, guidance, lang, _leads(ticket, tickets, wiki, guidance)), guidance=guidance)
 
 
 def _sources(ticket, tickets, question, t):
@@ -281,11 +344,13 @@ def answer(ticket, tickets, text, lang='en'):
                 options.append(line)
         return '\n'.join(options) or t('No strong earlier match. Ask for a reproducible example.',
                                         '没有足够相似的历史工单。请提供可复现的例子。')
-    approved = _applicable(ticket, tickets, ticket.get('guidance', []))
+    index = prepare(tickets, ticket.get('guidance', []))
+    approved = _applicable(ticket, tickets, index)
+    leads = _leads(ticket, tickets, index, approved)
     if re.search(r'\b(?:wiki|kb|knowledge|approved|policy|sop)\b|知识库|已审核|规则', q):
         return '\n'.join(f"{r['key']} v{r['version']} — {r['text']}" for r in approved) or t(
             'No approved rule matches this scope. Use the checks below as investigation leads only.',
-            '没有已审核且适用的规则。以下为排查建议。') + '\n' + '\n'.join(_steps(ticket, [], lang))
+            '没有已审核且适用的规则。以下为排查建议。') + '\n' + '\n'.join(_steps(ticket, [], lang, leads))
     if any(k.upper() in visible or k.upper().partition('-')[0]==ticket['key'].partition('-')[0] for k in _KEY.findall(text)):
         return _sources(ticket, tickets, text, t)
     # An explicit observation can narrow the investigation. It cannot establish
@@ -308,7 +373,7 @@ def answer(ticket, tickets, text, lang='en'):
             cited = [step for step in _steps(ticket,approved,lang) if any(
                      f"{r['key']} v{r['version']}" in step for r in approved)]
             return '\n'.join([t('Suggested next check based on your observation — ', '根据刚才提供的情况，')+followup]+cited)
-    steps = _steps(ticket, approved, lang)
+    steps = _steps(ticket, approved, lang, leads)
     if _BUNDLE.search(q) or _RELEASE.search(q):
         focus = _BUNDLE if _BUNDLE.search(q) else _RELEASE
         steps.sort(key=lambda step: not focus.search(step))

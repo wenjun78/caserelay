@@ -24,7 +24,40 @@ An unconditional charge stops on two counterexamples. The first component missed
 | duplicate | Cite the existing record and compare any difference in scope. |
 | add or merge | Check the proposed new section or insertion against the original evidence. Approval is still pending. |
 
-The editor combines bilingual vocabulary, wording comparisons, value checks, scope checks and explicit pricing checks for release timing and parent costs. These are limited rules. Check paraphrases, dates, units, exceptions and unfamiliar business terms independently. A match establishes similarity only.
+The editor combines bilingual vocabulary, wording comparisons, value checks, scope checks and a check of every rule against the causes recorded for the same symptom. Release timing and parent costs keep their own detailed explanations. These are limited rules. Check paraphrases, dates, units, exceptions and unfamiliar business terms independently. A match establishes similarity only.
+
+## The same check on another subject
+
+The counterexamples come from the cases on record, so the check needs no wording for a subject. Two fictional warehouse cases share one symptom. One records a carrier outage and the other a stock count.
+
+```sh
+python3 scripts/knowledge.py build references/warehouse-sample warehouse.html
+python3 scripts/editor.py warehouse.html references/draft-warehouse-broad.txt
+python3 scripts/editor.py warehouse.html references/draft-warehouse-scoped.txt
+```
+
+The first draft says to restart the sync service whenever orders are stuck. It is held. Each counterexample is marked `recorded cause` and cites line 4 of OPS-801 and of OPS-802 with the check recorded there. The second draft restarts only after confirming that no stock count is open and the carrier label service is up. It names both causes, which appear under `safeguards`, and is proposed as an edit. `warehouse.html` is a new local file that you can delete afterwards.
+
+| A rule is held when | Example |
+| --- | --- |
+| It says it always applies, or its only condition restates the symptom, and a recorded cause is not mentioned | “Whenever orders are stuck, restart the sync service.” |
+| It applies the fix for one recorded cause every time | “Always wait for the carrier label service when orders are stuck.” The stock count case is cited. |
+| It sets a recorded cause aside | “Restart the sync service even if a stock count is open.” “Restart it without waiting for the stock count.” |
+| The note gives no cause of its own, the rule has no condition and two or more recorded causes are not mentioned | “Resolution: Restart the sync service.” |
+
+| A rule is not held when | Example |
+| --- | --- |
+| Its condition mentions a recorded cause or the recorded check | “Unless a stock count is open, restart the sync service.” |
+| Its action is a check for a recorded cause | “Always check the carrier service status page when orders are stuck.” |
+| It depends on something the records do not mention | “If the sync worker shows an out-of-memory error, restart the sync service.” |
+| It is a prohibition | “Do not restart the sync service while a stock count is open.” |
+| The note records its own cause and the rule does not say always | A case report with its own root cause and fix |
+
+Sentences on one line are read as one instruction, so a first step is not held when the next sentence names the causes. A condition on another line does not count. It has to travel with the rule.
+
+A recorded cause that a passing rule does not mention is listed under `other_causes`. It never blocks the edit. The reviewer decides whether it matters.
+
+The comparison is by wording within one language, with a small glossary for common Chinese terms. A rule that names a recorded cause in other words is not recognised as naming it. A rule and a record in different languages are not compared, so no hold is raised from them. Other markets, systems and environments are not counterexamples. One shared word is enough for a rule to count as mentioning a cause, so read `safeguards` before trusting it. A line that contains a word such as password or token is never indexed, so a cause recorded on such a line cannot be a counterexample.
 
 ## Work through one real local approval
 

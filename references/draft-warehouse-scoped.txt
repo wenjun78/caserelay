@@ -1,0 +1,7 @@
+Title: MY WMS orders stuck in the shipping queue
+Date: 2025-07-20
+Scope: MY WMS
+Symptom: Orders stayed in the shipping queue.
+Resolution: Restart the sync service only after confirming that no stock count is open and the carrier label service is up.
+Exception: Restarting the sync service during a stock count discards the count.
+Verification: Confirm that the queue is empty afterwards (OPS-801, OPS-802).

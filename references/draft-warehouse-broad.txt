@@ -1,0 +1,6 @@
+Title: MY WMS orders stuck in the shipping queue
+Date: 2025-07-20
+Scope: MY WMS
+Symptom: Orders stayed in the shipping queue.
+Resolution: Whenever orders are stuck in the shipping queue, restart the sync service.
+Verification: Confirm that the queue is empty afterwards (OPS-801, OPS-802).

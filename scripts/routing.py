@@ -77,7 +77,9 @@ def _duplicate(a, b, common):
         return ''
     if a.symptoms != b.symptoms or a.mechanisms != b.mechanisms:
         return ''
-    if not (a.topics & b.topics and (a.symptoms or a.mechanisms)):
+    # A known topic with a known symptom, or the same headline in any subject. Either way
+    # the identifier or the full detail still has to match below.
+    if not ((a.topics & b.topics and (a.symptoms or a.mechanisms)) or (a.headline and a.headline == b.headline)):
         return ''
     if a.ids and (a.headline == b.headline or len(common) >= 0.8 * len(a.words | b.words)):
         return 'Same affected identifier and matching issue details. Confirm the incident and date.'
@@ -123,14 +125,23 @@ def decorate(packets):
     """For every open issue, refresh independent routing and possible duplicate lists."""
     entries = [_Entry(p) for p in packets]
     by_term = defaultdict(set)
+    seen = defaultdict(int)
     for entry in entries:
         for word in entry.words:
-            if sim._weight(word) >= 2:
+            seen[entry.project, word] += 1
+    for entry in entries:
+        # Weighted words belong to a few known subjects. Other subjects are found through the
+        # same headline, or through their own words unless most tickets in the project use them.
+        if entry.headline:
+            by_term[entry.project, '\n' + entry.headline].add(entry)
+        for word in entry.words:
+            if sim._weight(word) >= 2 or seen[entry.project, word] <= max(20, len(entries) // 2):
                 by_term[entry.project, word].add(entry)
     for target in entries:
         if target.status != 'open' or not target.created:
             continue
-        pool = {item for term in target.words for item in by_term.get((target.project, term), ())}
+        pool = {item for term in [*target.words, '\n' + target.headline]
+                for item in by_term.get((target.project, term), ())}
         duplicates, history = [], []
         for other in pool:
             if target.key == other.key or not other.created:
@@ -147,11 +158,14 @@ def decorate(packets):
             if reason:
                 duplicates.append((other.status == 'open', bool(target.ids), other.created, other.key,
                                    dict(key=other.key, title=other.title, reason=reason, status=other.status)))
+            known = ((target.topics & other.topics or target.ids & other.ids)
+                     and (target.symptoms & other.symptoms or target.mechanisms & other.mechanisms
+                          or target.ids & other.ids))
+            # Outside the weighted vocabulary, the same headline or mostly the same wording is the evidence.
+            alike = (bool(target.headline) and target.headline == other.headline
+                     or (len(common) >= 4 and len(common) >= 0.6 * len(target.words | other.words)))
             if (other.status == 'resolved' and not other.info.get('exclude')
-                    and sum(sim._weight(t) for t in common) >= 4
-                    and (target.topics & other.topics or target.ids & other.ids)
-                    and (target.symptoms & other.symptoms or target.mechanisms & other.mechanisms
-                         or target.ids & other.ids)
+                    and sum(sim._weight(t) for t in common) >= 4 and (known or alike)
                     and not (target.symptoms and other.symptoms and target.symptoms.isdisjoint(other.symptoms))):
                 history.append(other)
         focus = target.packet['focus']
