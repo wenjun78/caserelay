@@ -15,6 +15,7 @@ import knowledge as kb
 import learning
 import localize
 import guide
+import attachments
 import relay_core
 import review
 
@@ -78,7 +79,7 @@ def rehearsal(home,resolved=False):
         ('OPS-119','MY ERP component cost missing at release','The previous quote used a stale component mapping.',
          'Compare mappings on a refreshed quote.','Mei Lin',2)]
     cfg={'profile':'fictional', 'jira':{'kind':'datacenter','base_url':'https://jira.example.invalid',
-        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True,'include_comments':True}}
+        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True,'include_comments':True,'include_attachments':True}}
     items=[]
     for n,(key,title,cause,check,name,hours) in enumerate(cases):
         day=5+n
@@ -106,21 +107,57 @@ def rehearsal(home,resolved=False):
             updated='2026-06-20T13:00:00Z' if is_done else
                     ('2026-06-20T11:30:00Z' if key=='OPS-143' else '2026-06-20T10:45:00Z'),
             status={'statusCategory':{'key':'done' if is_done else 'new'}})})
-    return relay_core.sync(cfg,home,lambda *_:dict(issues=items,startAt=0,total=len(items)),
+    blobs={}
+    for item in items:
+        f=item['fields']
+        f['priority']={'name':'High' if item['key'] in ('OPS-143','OPS-125') else 'Medium'}
+        f['issuetype']={'name':'Incident'}
+        f['status']['name']='Resolved' if f['status']['statusCategory']['key']=='done' else 'Open'
+        f['attachment']=[]
+        if item['key']!='OPS-143':
+            continue
+        def attach(code,name,mime,data):
+            blobs[code]=data
+            f['attachment'].append(dict(id=code,filename=name,mimeType=mime,size=len(data)))
+        if (Path(home)/'rehearsal-only').is_file():
+            screen=Path(__file__).resolve().parents[1]/'references'/'sample-screen.png'
+            attach('41','quote-screen.png','image/png',screen.read_bytes())
+        attach('42','release-note.eml','message/rfc822',
+               b'Subject: Release check\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'
+               b'The 11:10 release includes C-018 for quote Q-4821.\r\n'
+               b'Please check the parent amount before adding a separate cost.\r\n')
+        attach('43','component-costs.csv','text/csv',
+               b'Component,Cost treatment,Parent total\r\nC-018,Included in parent,124.00 MYR\r\n')
+    def get(*_):
+        return dict(issues=items,startAt=0,total=len(items))
+    get.read_attachment=lambda entry: blobs[entry['id']]
+    return relay_core.sync(cfg,home,get,
                            now=datetime(2026,6,20,13 if resolved else 12,tzinfo=timezone.utc))
 
 
 class Desk:
-    def __init__(self, home, senior=False, demo=False):
+    def __init__(self, home, senior=False, demo=False, file_refresh=None):
         self.home=Path(home)
         self.demo=demo
         self.senior=senior
+        self.file_refresh=file_refresh
         self.actor='Demo reviewer' if demo else review.account()
 
     def call(self, action, payload):
         cfg={} if self.demo else policy(self.home)
         if self.senior and not self.demo and self.actor not in cfg.get('reviewers',[]):
             raise ValueError('Reviewer access is unavailable. Check the local reviewer list.')
+        if action=='read_files':
+            if self.demo or self.file_refresh is None:
+                raise ValueError('Open a local desk with file refresh enabled.')
+            key=payload.get('key')
+            if not isinstance(key,str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,31}-[1-9][0-9]*',key):
+                raise ValueError('Select an existing ticket.')
+            current=learning.dispatch(self.home,self.actor,False,'brief',dict(key=key))
+            if not current['ticket'].get('attachments_enabled'):
+                raise ValueError('This profile does not include Jira attachments.')
+            self.file_refresh(key)
+            action='state'
         if action=='resolve' and self.demo and payload.get('key')=='OPS-143':
             rehearsal(self.home,True)
             action='state'
@@ -135,6 +172,8 @@ class Desk:
         if action not in {'state','ask','feedback','edit','revise','return','reject','approve','apply','reopen'}:
             raise ValueError('Action unavailable. Jira actions remain manual.')
         state=learning.dispatch(self.home,self.actor,self.senior,action,payload,base_url(self.home,cfg))
+        for row in state['tickets']:
+            row['can_read_files']=bool(self.file_refresh and row.get('attachments_enabled') and not self.demo)
         state['demo']=self.demo
         state['temporary']=self.demo
         if payload.get('lang') not in ('en','zh'):
@@ -144,7 +183,9 @@ class Desk:
         result=localize.render(state,lang,focus,cfg.get('translation'))
         if action=='ask':
             question=payload.get('text','')
-            if not re.search(r'(?i)source|original|cite|evidence|原文|出处|来源|证据',question):
+            if attachments.QUESTION.search(question):
+                result['answer']=attachments.answer(result['tickets'],focus,question,lang) or result['answer']
+            elif not re.search(r'(?i)source|original|cite|evidence|原文|出处|来源|证据',question):
                 result['answer']=guide.investigation_answer(result['tickets'],focus,question,lang) or result['answer']
         return result
 
@@ -255,6 +296,7 @@ def main():
         cmd.add_argument('--home',type=Path,default=Path.home()/'.caserelay-jira')
         if name=='serve':
             cmd.add_argument('--review',action='store_true')
+            cmd.add_argument('--live-files',action='store_true',help='Allow read-only Jira file refresh from this desk')
             continue
         if name in ('inbox','pricers'):
             continue
@@ -282,7 +324,18 @@ def main():
                     raise ValueError('This OS account is not registered as a senior reviewer.')
                 if not sys.stdin.isatty() or input('Open a private senior review session? Type REVIEW: ')!='REVIEW':
                     raise ValueError('Senior review cancelled.')
-            launch(Desk(root,args.review))
+            read=None
+            if args.live_files:
+                import caserelay
+                cfg=json.loads((root/'config.json').read_text(encoding='utf8'))
+                caserelay.check(cfg)
+                jira=cfg['jira']
+                if not jira.get('include_attachments'):
+                    raise ValueError('Use a profile created with --include-attachments.')
+                reader=caserelay.client(caserelay.jira_auth(jira),jira)
+                def read(key):
+                    return relay_core.sync(cfg,root,reader,file_key=key)
+            launch(Desk(root,args.review,file_refresh=read))
         else:
             note=kb.read_text_source(args.file,('.md','.txt')) if hasattr(args,'file') else None
             result=bridge(root,getattr(args,'key','').upper(),args.command,note,getattr(args,'rev',None))

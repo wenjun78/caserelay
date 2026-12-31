@@ -8,12 +8,18 @@ A blank cost on a quote can mean a release arrived late. It can also mean the pa
 
 ## Take one ticket through the whole process
 
-1. Open **OPS-143** in the offline desk. Compare possible duplicate **OPS-144** with the two older cases. Inspect the suggested assignees, case counts and median ticket times. The analyst chooses the assignee manually in Jira.
+1. Open the **Ticket queue** and select **OPS-143**. Ask “Read the attached files.” Compare the screenshot, release email and workbook before deciding whether to add a cost. Compare possible duplicate **OPS-144** with the two older cases. Inspect the suggested assignees, case counts and median ticket times. The analyst chooses the assignee manually in Jira.
 2. Choose **Simulate resolution**. A proposed article appears in **Senior review**. Ask the reviewer to challenge a claim in **Discuss**.
 3. Enter `Add instruction: Verify the configuration date against the release manifest.` and choose **Revise draft**. A reviewer can also edit the wording directly.
 4. Approve the wording and inspect the wiki. The new check remains unpublished. Apply the change separately, then open **OPS-144** and ask what to check next. The newly approved instruction appears with its source and version.
 
 Download the HTML before opening it. The standalone example uses fictional cases and resets on reload. To exercise the real Python workflow on simulated Jira data, run `python3 scripts/desk.py rehearse` in the extracted full package. With an approved profile, the worker automatically refreshes cases and stages new resolution evidence. The private desk retrieves published articles and keeps a daily review log. An authorized AI agent can read a case brief and discuss or revise a proposal. Only the human reviewer can approve and apply it through the desk.
+
+## Start from the Jira ticket list
+
+Search by key, text, label, assignee or filename. Filter by status, sort by priority or update time and open a row to see its evidence. The list retains the filters on return. A reviewer can inspect the cited files while comparing a proposed edit with the previous wiki version.
+
+The full worker can read visible Jira attachments on an approved computer. Opt in with `setup --include-attachments`. EML bodies, spreadsheets, Office documents and text use local Python parsers. Screenshots and PDFs need optional local tools. The [file guide](references/attachments.md) covers supported formats, privacy, limits and manual refresh. The offline HTML uses fictional excerpts. No Outlook connection is involved.
 
 ## Trace a claim back to the discussion
 
@@ -77,3 +83,11 @@ python3 tools/package.py
 ```
 
 Run the first command in either package, the second with the full toolkit and the third in a repository checkout. Tests use fictional inputs and simulated Jira responses. Validate any live deployment in its intended environment.
+
+Optional interface checks use Node.js 18+ and a simulated DOM. Run these after packaging. The last check starts a temporary loopback desk and exercises both analyst and reviewer roles.
+
+```sh
+node tools/test-ui.js
+node tools/queue-test.js
+python3 tools/test_live_desk.py
+```

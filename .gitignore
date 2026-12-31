@@ -37,3 +37,5 @@ Thumbs.db
 !references/workspace.html
 !references/desk-demo.html
 desk.json
+labels.json
+*.eml

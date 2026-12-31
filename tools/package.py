@@ -6,6 +6,15 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = """
 SKILL.md
 references/desk.md
+references/attachments.md
+references/sample-screen.png
+references/labels.example.json
+scripts/attachments.py
+scripts/file_reader.py
+scripts/visual_reader.py
+scripts/tests/test_attachments.py
+scripts/tests/test_file_reader.py
+scripts/tests/test_visual_reader.py
 references/desk-phrases.json
 scripts/investigation.py
 scripts/localize.py

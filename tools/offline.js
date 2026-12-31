@@ -112,6 +112,37 @@ const relay = (() => {
     {name:'Mei Lin', count:3, timed:3, median_hours:1.5, metric:'worklog',keys:['OPS-125','OPS-119','OPS-115']},
     {name:'Alex Tan',count:2,timed:2,median_hours:2,metric:'worklog',keys:['OPS-104','OPS-109']}
   ];
+  function setupList(tickets){
+    function file(id,name,size,kind,lines){
+      return {id:String(id),name,size,kind,status:'read',reason:'',excerpts:lines.map(([location,text])=>({location,text}))};
+    }
+    tickets.forEach((r,i)=>Object.assign(r,{
+      priority:['High','Medium','High','Medium','Highest','Medium','Low'][i],
+      issue_type:['Incident','Incident','Incident','Bug','Incident','Service request','Bug'][i],
+      updated:r.date+(['T11:30:00Z','T10:45:00Z'][i]||'T09:00:00Z'),
+      assignee:r.handler||(i===1?'Alex Tan':''),status_name:i===0?'Open':i===1?'In Progress':'Resolved',
+      attachments_enabled:true,can_read_files:false,attachments:[]
+    }));
+    tickets[0].attachments=[
+      file(41,'quote-screen.png',19616,'Image',[
+        ['OCR 1','Quote Q-4821    Component C-018'],['OCR 2','Standalone cost    Blank'],['OCR 3','Parent total    124.00 MYR']]),
+      file(42,'release-note.eml',1450,'Email',[['Body 1','The 11:10 release includes C-018 for quote Q-4821.'],['Body 2','Please check the parent amount before adding a separate cost.']]),
+      file(43,'component-costs.xlsx',12128,'Spreadsheet',[['Costs!A2','C-018'],['Costs!B2','Included in parent'],['Costs!C2','124.00 MYR']])
+    ];
+    tickets[2].attachments=[file(44,'parent-check.pdf',21630,'PDF',[['Page 1','The bill of materials already includes the component in the parent assembly.']])];
+    tickets[4].attachments=[file(45,'cost-rollup.csv',845,'Spreadsheet',[['Row 2','Parent, 124.00, MYR'],['Row 3','Component, included, MYR']])];
+    tickets[6].attachments=[{...file(46,'batch-history.zip',18763,'Other',[]),status:'unsupported',reason:'Unsupported format. Open the original issue.'}];
+  }
+  function fileAnswer(row,text,zh){
+    if(!row)return zh?'演示中没有该工单。':'No such issue in this demo.';
+    const named=row.attachments.filter(f=>text.toLowerCase().includes(f.name.toLowerCase()));
+    const kinds=[[/screenshots?|images?|png|ocr|图片|截图/i,'Image'],[/eml|email|邮件/i,'Email'],[/pdf/i,'PDF'],[/csv|xlsx|excel|spreadsheet|表格/i,'Spreadsheet']]
+      .filter(([pattern])=>pattern.test(text)).map(([,kind])=>kind);
+    const files=named.length?named:row.attachments.filter(f=>!kinds.length||kinds.includes(f.kind));
+    if(!files.length)return zh?'未找到匹配的附件。':'No matching attachment is available.';
+    return [row.key+' · '+(zh?'演示附件摘录，请核实原件。':'Demo file excerpts. Verify against the originals.'),
+       ...files.flatMap(f=>[f.name+' · '+f.status,...(f.reason?[f.reason]:[]),...f.excerpts.map(e=>e.location+' · '+e.text)])].join('\n');
+  }
   function start(){
     const title = 'Component cost missing after import';
     const entries = [
@@ -124,7 +155,7 @@ const relay = (() => {
       ['OPS-109','Late release acknowledgement','An imported component was absent from a release.','The batch had not completed.','Check the completion timestamp and release manifest.','Alex Tan',1]
     ];
     const tickets=entries.map(([key,title,summary,cause,check,handler,hours],i)=>({
-      key,title,summary,status:i<2?'open':'resolved',date:'2026-06-'+[20,20,12,5,10,8,7][i],url:'',
+      key,title,summary,status:i<2?'open':'resolved',date:'2026-06-'+String([20,20,12,5,10,8,7][i]).padStart(2,'0'),url:'',
       handler,work_hours:hours,elapsed_hours:hours?hours*4:undefined,
       similar:i<2?[{key:'OPS-125',matched:['component','cost','quote'],differences:['Parent mapping is still unconfirmed.']},{key:'OPS-104',matched:['import','release','cost'],differences:['The release already includes this component.']}]:[],
       handlers:i<2?copy(handlers):[],duplicates:i<2?[{key:entries[1-i][0],title:entries[1-i][1],reason:'Same quote Q-4821, component C-018 and missing cost.',status:'open'}]:[],
@@ -133,6 +164,7 @@ const relay = (() => {
       guidance:[], evidence:[{line:1,text:summary},...(cause?[{line:2,text:'Root cause: '+cause},{line:3,text:'Verification: '+check}]:[])]
     }));
     const pricers=enrich(tickets);
+    setupList(tickets);
     const prior=tickets[2];
     const wiki=[{key:prior.key,title:prior.title,version:1,text:prior.evidence[3].text}];
     data={demo:true,reviewer:true,actor:'Demo reviewer',as_of:'2026-06-20T11:30:00Z',tickets,wiki,pricers,drafts:[],log:[{at:'2026-06-12T09:00:00Z',actor:'Demo reviewer',key:'OPS-125',event:'applied',reason:'Confirmed the parent mapping.'}]};
@@ -146,7 +178,11 @@ const relay = (() => {
     const log=(event,reason,actor=data.actor)=>data.log.unshift({at:new Date().toISOString(),actor,key:p.key,event,reason});
     let answer;
     if(action==='ask'){
-      if(/pricers?|pricing contacts?|定价人|定价负责|价格负责|定价联系|谁负责定价|定价名单/i.test(text))answer=roleList(text,zh);
+      if(/\b(attachments?|attached|files?|screenshots?|images?|png|ocr|eml|emails?|pdfs?|csv|xlsx|excel|spreadsheets?|docx|pptx|zip)\b|附件|图片|截图|邮件|表格|文档/i.test(text)){
+        const id=text.match(/OPS-\d+/i)?.[0]?.toUpperCase();
+        answer=fileAnswer(id?data.tickets.find(x=>x.key===id):t,text,zh);
+      }
+      else if(/pricers?|pricing contacts?|定价人|定价负责|价格负责|定价联系|谁负责定价|定价名单/i.test(text))answer=roleList(text,zh);
       else if(/labels?|tags?|标签|分类|打标/i.test(text))answer=[bi('Existing Jira labels','Jira 现有标签')+' · '+t.jira_labels.join(', '),bi('Local classification only','仅本地自动分类'),...t.labels.map(x=>x.name+' · '+x.reason+' · '+x.source)].join('\n');
       else if(/root cause|resolution|conversation|comments?|what fixed|how was|根因|原因|处理方法|解决方案|对话|讨论记录/i.test(text)){
         const id=text.match(/OPS-\d+/i)?.[0]?.toUpperCase();
@@ -175,7 +211,7 @@ const relay = (() => {
       else if(/wiki|knowledge|approved|知识库|已审核/i.test(text))answer=localized(t,zh).guidance.map(w=>w.key+' v'+w.version+' · '+w.text).join('\n')||bi('No approved match.','暂无适用的已审核条目。');
       else answer=localized(t,zh)[zh?'steps_zh':'steps'].join('\n');
     } else if(action==='resolve'&&p.key==='OPS-143'&&t.status==='open'){
-      t.status='resolved';t.handlers=[];t.duplicates=[];t.handler='Mei Lin';
+      t.status='resolved';t.status_name='Resolved';t.assignee='Mei Lin';t.updated='2026-06-20T12:02:00Z';data.as_of=t.updated;t.handlers=[];t.duplicates=[];t.handler='Mei Lin';
       data.tickets[1].duplicates=[];data.tickets[1].similar.unshift({key:t.key,matched:['Q-4821','C-018'],differences:[]});
       for(const row of data.tickets.slice(0,2)){row.steps.shift();row.steps_zh.shift()}
       const body='Scope: MY ERP quotes\nSymptom: Component cost is blank after import.\nRoot cause: The parent assembly includes the component cost.\nResolution: Keep the parent price and avoid a second charge.\nVerification: Check release inclusion and reconcile the parent assembly total.';

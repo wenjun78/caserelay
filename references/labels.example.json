@@ -1,0 +1,7 @@
+{
+  "topics": false,
+  "rules": [
+    {"name": "web-sales", "group": "channel", "any": ["Sales Portal", "销售门户"]},
+    {"name": "erp-ap", "group": "routing", "all": ["ERP"], "any": ["APAC", "SG", "MY"], "except": ["training"]}
+  ]
+}

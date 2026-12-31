@@ -12,11 +12,17 @@ python3 scripts/desk.py rehearse
 
 The local browser opens a temporary rehearsal. A smaller synthetic history exercises the Jira parser, ranking and review workflow. Stop with Ctrl+C. Rehearsal data is disposable.
 
-1. Select **OPS-143**. Check **OPS-144** for the same quote and component. Review **OPS-104** and **OPS-125**. Ask “Who handled these?” and “What should I check first?”
+1. In **Ticket queue**, select **OPS-143**. Ask “Read the attached files.” Compare the blank screen value, release time and parent total. Check **OPS-144** for the same quote and component. Review **OPS-104** and **OPS-125**. Ask “Who handled these?” and “What should I check first?”
 2. Choose **Simulate resolution**. Open the source and inspect the proposed wording. Ask “What evidence confirms the bundled cost?” under **Reviewer feedback**. Choose **Discuss** to ask a question.
 3. Enter `Add instruction: Compare the configuration date with the release manifest.` and choose **Revise draft**. Inspect the added line. **Edit directly** accepts an exact replacement. Chinese input works too, for example `操作指引：核对配置日期和发布清单。`
 4. Approve with a reason. The wiki has not changed yet. Apply separately. On **OPS-144**, ask “What should I check next?” The new instruction should cite **OPS-143 v1**. Open **Daily log** to see who did what.
 5. Open a revision and edit it. The previous applied version stays in effect until replacement, provided its Jira evidence has not changed. Rejected edits do not replace the active page.
+
+## Ticket list and attachments
+
+The queue opens first. Search by issue key, label, contact name in the assignee field or file name. Filter and sort the results. Open a ticket and use **Back to list** to keep your place. An unknown attachment count means the issue did not include a list in the snapshot. A zero means the reader listed no visible attachments.
+
+Enable the [approved file reader](attachments.md) only for permitted projects. File excerpts preserve their original text. The agent can quote a location such as a row, cell, slide, PDF page, image line or email body line. In **Senior review**, use **File evidence** to inspect the cited files without leaving the proposed article.
 
 ## Connect a private Jira profile
 
@@ -47,7 +53,7 @@ Keep existing reviewer settings when adding this property. Use only an approved,
 
 ## Local label rules
 
-The worker imports eligible existing Jira labels. At display time CaseRelay automatically classifies the original issue using transparent local rules. Select a suggested label to see the match. Jira stays read-only. The built-in topics include missing costs, parent costs, pricing, release delays and access. For a private taxonomy save `labels.json` beside `config.json`, outside the Skill and source repository. The example below uses a fictional support desk.
+The worker imports eligible existing Jira labels. At display time CaseRelay automatically classifies the original issue using transparent local rules. Select a suggested label to see the match. Jira stays read-only. The built-in topics include missing costs, parent costs, pricing, release delays and access. For a private taxonomy save `labels.json` beside `config.json`, outside the Skill and source repository. Copy [labels.example.json](labels.example.json) to the private directory and rename the copy. The example uses a fictional support desk.
 
 ```json
 {
@@ -96,12 +102,14 @@ The first two commands support an analyst. The last four require the configured 
 
 - **Matching** shows earlier cases as leads, plus potential duplicate reports. Check affected IDs, market and time. No score confirms that two records are the same incident.
 - **Assignment** ranks the recorded assignees of related, previously resolved issues in the same project by count. Ties prefer available logged issue time, then elapsed duration, then missing data. Medians are compared within the same measure. Check how many cases have timings and inspect the supporting keys. Other contributors and waiting time can affect the numbers. Check the current roster. The analyst assigns manually in Jira.
-- **Drafts** use selected ticket excerpts. Clear field labels improve the result. Include scope, symptom, finding or root cause, resolution, verification, exceptions and a reusable instruction. A bare status is insufficient. The worker collapses identical extracted notes within a project and skips recognized administrative resolutions. It can miss paraphrases and exceptions. Reviewers should check every claim against the original.
+- **Drafts** use selected ticket excerpts. Clear field labels improve the result. Include scope, symptom, finding or root cause, resolution, verification, exceptions and a reusable instruction. A bare status is insufficient. The worker collapses identical extracted notes with matching file evidence within a project and skips recognized administrative resolutions. It can miss paraphrases and exceptions. Reviewers should check every claim against the original.
 - **Guidance** comes from up to three relevant applied articles. Explicit `Instruction:` and `Verification:` lines reappear with ticket and version. A labeled action never authorizes a system change. Any generic diagnostic suggestion is a hypothesis. If there is no approved match, verify the next step against current evidence.
 - **Retention** follows the Jira window. Changed evidence suspends the prior page and starts a fresh review. Reopening, withdrawal or aging out removes the scoped page, its editions and review history after a successful sync. Removed sources are counted. This register is unsuitable for permanent compliance archives. Keep any longer-lived knowledge in an independently approved repository.
 - **Records** live in `CaseRelay.html`, `relay-jira.sqlite3` and `wiki.sqlite3`. The senior log shows up to 500 recent events, grouped by local day. Separate standalone Markdown reviews use their own register. Jira source links open the issue, while excerpt numbers refer to normalized local text.
 
 ## 中文操作速览
+
+工作台默认打开工单列表。可搜索编号、标签、经办人或文件名，按优先级或更新时间排序。点击工单查看证据，返回时保留筛选条件。经授权启用[附件读取](attachments.md)后，可直接查看截图、邮件正文、表格与文档摘录，或从审核页面打开“附件依据”。
 
 在授权电脑上配置只读 Jira 同步，启动 `watch`，再用 `serve` 打开工单工作台。系统会列出疑似重复工单、相似历史案例、经办次数和工单时长中位数。经办人仅供参考，仍需人工在 Jira 指派。
 

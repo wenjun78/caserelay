@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 import editor
+import attachments
 import guide
 import pricers
 import tagging
@@ -107,7 +108,9 @@ def tickets_from(view, jira_base=None):
                status=c['basis'],date=c['date'],url=base+'/browse/'+key if base else '',
                similar=similar,duplicates=c.get('duplicates',[]),handlers=c.get('handlers',[]),
                evidence=sorted(evidence.get(key,[]),key=lambda x:x['line']))
-        for name in ('investigation','jira_labels','handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
+        t['updated']=c.get('changed',c['date'])
+        for name in ('priority','status_name','assignee','issue_type','attachments','attachments_enabled',
+                     'investigation','jira_labels','handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
             if name in c:
                 t[name]=c[name]
         raw={e['line']:e['text'] for name in ('thread','cause','resolution','verification')
@@ -151,9 +154,18 @@ def active(rows):
     return [e['page'] for e in rows.values() if e.get('page') and not e.get('suspended')]
 
 
+def _files(ticket):
+    # Do not fold different file evidence into one unreviewed proposal.
+    return tuple(sorted((f['id'],f['name'],f['size'],f.get('digest',''),
+                         signature(f.get('excerpts',[]))) for f in ticket.get('attachments',[])))
+
+
 def _source(ticket):
     # Worklog, assignment and poll timestamps do not affect wiki text.
-    return signature([ticket['title'],ticket['summary'],ticket['evidence'],ticket.get('evidence_digest')])
+    facts=[ticket['title'],ticket['summary'],ticket['evidence'],ticket.get('evidence_digest')]
+    if ticket.get('attachments'):
+        facts.append(_files(ticket))
+    return signature(facts)
 
 
 def mentioned_keys(key,text,sources):
@@ -320,13 +332,13 @@ def refresh(home, view, stats, publish):
         known={}
         for key,r in old.items():
             if key in selected and r['source']==_source(selected[key]) and r['draft']['status']!='rejected':
-                known.setdefault((key.partition('-')[0],r['original']),key)
+                known.setdefault((key.partition('-')[0],r['original'],_files(selected[key])),key)
         for key,ticket in sorted(selected.items()):
             prior=old.get(key)
             if (prior and prior['source']==_source(ticket) and
                     all(_source(selected[k])==sig for k,sig in prior.get('dependencies',{}).items())):
                 continue
-            label=(key.partition('-')[0],candidate(ticket))
+            label=(key.partition('-')[0],candidate(ticket),_files(ticket))
             if label in known and not prior:
                 # A separate source stays accessible in history. Do not create another
                 # review for identical content. The remaining source is reconsidered
@@ -481,6 +493,9 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
                 t['steps_zh']=guide.advise(t,tickets,prepared,'zh')['steps']
             else:
                 t.update(steps=[],guidance=[])
+        for t in tickets:
+            if 'attachments' in t:
+                t['attachments']=[{k:v for k,v in f.items() if k not in ('digest','mime')} for f in t['attachments']]
         if action=='brief':
             target=by_key[key]
             refs=[h['key'] for h in target['similar']+target['duplicates']]
@@ -504,7 +519,8 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
         if action=='ask':
             text=clean(p.get('text'),1500)
             lang=p.get('lang','en')
-            state['answer']=(pricers.answer(directory,text,lang,ticket=by_key[key]) or
+            state['answer']=(attachments.answer(tickets,key,text,lang) or
+                             pricers.answer(directory,text,lang,ticket=by_key[key]) or
                              tagging.answer(by_key[key],text,lang) or
                              guide.answer(by_key[key],tickets,text,lang))
         return state

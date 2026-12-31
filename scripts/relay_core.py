@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 import jira_read
+import attachments
 import investigation
 import routing
 import learning
@@ -107,6 +108,16 @@ def summarize(row, track_evidence=False):
     packet = dict(record=record, focus=focus, evidence=curated)
     if details is not None:
         focus.update(investigation=details, jira_labels=row['jira_labels'])
+        for name in ('priority','status_name','issue_type','assignee'):
+            focus[name]=row.get(name,'')
+        if 'attachments' in row:
+            focus['attachments_enabled']=True
+            focus['reader_version']=row.get('reader_version')
+            focus['attachments']=[{k:v for k,v in f.items() if not k.startswith('_')} for f in row['attachments']]
+            # File text can supply search clues. It never creates an approved fact.
+            hints=' '.join(e['text'] for f in focus['attachments'] for e in f.get('excerpts',[]))
+            if hints:
+                record['text']=record['text'][:1750]+' '+hints[:448]
     # Detect changed source wording even beyond the short index preview.
     if track_evidence and row["status"] == "resolved":
         focus['evidence_digest'] = sha256(cleaned.encode('utf-8')).hexdigest()
@@ -179,7 +190,7 @@ def stamp(now):
     return now.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
-def sync(cfg, home, jira_get, now=None):
+def sync(cfg, home, jira_get, now=None, file_key=None):
     """Refresh a scoped snapshot, stage wiki drafts and checkpoint opaque IDs."""
     home = Path(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -197,7 +208,18 @@ def sync(cfg, home, jira_get, now=None):
         if saved and saved[0] != sig:
             raise ValueError('Source settings or identity changed. Use a fresh restricted state directory.')
         seed = reviewed_seed(cfg.get('reviewed_seed'))
-        packets = [summarize(r, track_evidence=True) for r in jira_read.snapshot(cfg['jira'], jira_get)]
+        if file_key and not cfg['jira'].get('include_attachments'):
+            raise ValueError('Attachment reading is disabled in this profile.')
+        # Complete pagination first. The agent and browser cannot supply download URLs.
+        rows=list(jira_read.snapshot(cfg['jira'],jira_get))
+        target=home/'CaseRelay.html'
+        earlier,log=[],[]
+        if target.is_file() and not target.is_symlink():
+            earlier,log=kb.load_index(target),kb.load_changes(target)
+        file_stats={}
+        if cfg['jira'].get('include_attachments'):
+            file_stats=attachments.materialize(rows,jira_get,earlier,file_key)
+        packets=[summarize(r,track_evidence=True) for r in rows]
         before = {key: (digest, json.loads(matches)) for key, digest, matches in
                   db.execute('SELECT id,digest,matches FROM seen')}
         current = {}
@@ -219,14 +241,11 @@ def sync(cfg, home, jira_get, now=None):
                      new=len(current.keys()-before.keys()), removed=len(before.keys()-current.keys()),
                      revised=sum(current[k] != before[k][0] for k in current.keys() & before.keys()),
                      suggested=sum(bool(c.get('suggestions')) for c in view), cards=len(view))
+        stats.update(file_stats)
         db.execute('DELETE FROM seen')
         db.executemany('INSERT INTO seen VALUES (?,?,?)',
                        [(k, digest, json.dumps(matches[k])) for k, digest in current.items()])
         db.execute('INSERT OR REPLACE INTO checkpoint VALUES(1,?)', (sig,))
-        target = home / 'CaseRelay.html'
-        earlier, log = [], []
-        if target.is_file() and not target.is_symlink():
-            earlier, log = kb.load_index(target), kb.load_changes(target)
         # The daily log names only records that are still visible. Removed issues are counted.
         moment = now or datetime.now(timezone.utc)
         log = kb.track(earlier, log, view, moment.astimezone().date().isoformat(), stamp(moment), 'sync')

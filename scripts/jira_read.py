@@ -10,8 +10,9 @@ import re
 from urllib.parse import urlsplit
 
 import investigation
+import attachments
 
-_FIELDS = 'summary,description,created,updated,project,status,resolution,labels'
+_FIELDS = 'summary,description,created,updated,project,status,resolution,labels,priority,issuetype'
 _PROJECT = re.compile(r'[A-Z][A-Z0-9_]{0,31}')
 _PAGES = 500
 
@@ -40,6 +41,8 @@ def validate(cfg):
             raise ValueError(f'Jira {name} must be an integer from 1 to {limit}.')
     if type(cfg.get('include_routing', True)) is not bool:
         raise ValueError('Jira include_routing must be a boolean.')
+    if type(cfg.get('include_attachments',False)) is not bool:
+        raise ValueError('Jira include_attachments must be a boolean.')
     if type(cfg.get('include_comments', False)) is not bool:
         raise ValueError('Jira include_comments must be a boolean.')
 
@@ -139,6 +142,13 @@ def _routing(fields, created, updated, excluded):
     return out
 
 
+def display_field(value):
+    name=value.get('name') if isinstance(value,dict) else None
+    if not isinstance(name,str) or not 0<len(name)<=60 or investigation.sensitive(name):
+        return ''
+    return ' '.join(name.split())
+
+
 def _record(row, cfg):
     if not isinstance(row, dict) or not isinstance(row.get('fields'), dict):
         raise ValueError('Incomplete Jira issue.')
@@ -187,8 +197,14 @@ def _record(row, cfg):
     excluded = done and (_excluded(label) or _excluded(status.get('name') if isinstance(status, dict) else None))
     if excluded:
         record['excluded_resolution'] = True
+    record.update(priority=display_field(f.get('priority')),issue_type=display_field(f.get('issuetype')),
+                  status_name=display_field(status),assignee='')
     if cfg.get('include_routing', True):
-        record['routing'] = _routing(f, created, updated, excluded) if done else {}
+        routed=_routing(f,created,updated,excluded)
+        record['assignee']=routed.get('name','')
+        record['routing']=routed if done else {}
+    if cfg.get('include_attachments'):
+        record['attachments']=attachments.inventory(f.get('attachment',[]))
     return record
 
 
@@ -204,6 +220,8 @@ def snapshot(cfg, get_json):
     projects = ', '.join(f'"{p}"' for p in cfg['projects'])
     jql = f'project IN ({projects}) AND updated >= "-{cfg["days"]}d" ORDER BY created ASC, key ASC'
     fields = _FIELDS + (',comment' if cfg.get('include_comments') else '')
+    if cfg.get('include_attachments'):
+        fields+=',attachment'
     if cfg.get('include_routing', True):
         fields += ',assignee,timespent,resolutiondate'
     limit = cfg['max_issues']
