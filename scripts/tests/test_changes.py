@@ -107,6 +107,73 @@ class Log(Box):
         self.assertEqual(view[0]['not_listed'], {'added': 50})
         self.assertNotIn('key', view[0]['added'][0])
 
+    def test_overflow_reconciles_additions_and_removals(self):
+        count = kb.LOG_ITEMS + 1
+        many = [note(n) for n in range(count)]
+        day = '2025-06-05'
+        log = kb.track([], [], many, day, AT, 'build')
+        out = self.dir / 'report.html'
+        kb.write_index(many, out, False, changes=log)
+        log = kb.track(many, kb.load_changes(out), many[:-1], day, AT, 'rebuild')
+        self.assertEqual((len(log[0]['added']), log[0]['more'], log[0]['removed']), (count - 1, {}, {}))
+        self.assertNotIn(many[-1]['source'], json.dumps(log))
+        self.assertNotIn(kb.record_key(many[-1]), json.dumps(log))
+        log = kb.track(many[:-1], log, many, day, AT, 'rebuild')
+        log = kb.track(many, log, many[1:], day, AT, 'rebuild')
+        self.assertEqual(log[0]['more'], {})
+        self.assertIn(many[-1]['id'], [item['id'] for item in log[0]['added']])
+        self.assertNotIn('overflow', kb.daily(log)[0])
+
+    def test_more_than_200_edits_and_same_day_reversions(self):
+        day = '2025-06-05'
+        old = [note(n) for n in range(kb.LOG_ITEMS + 5)]
+        revised = [note(n, 'Updated cutoff') for n in range(len(old))]
+        log = kb.track(old, [], revised, day, AT, 'rebuild')
+        self.assertEqual(log[0]['more'], {'changed': 5})
+        # Every hidden edit appears again on a later run, without double counting.
+        log = kb.track(revised, log, revised, day, AT, 'rebuild')
+        self.assertEqual(log[0]['more'], {'changed': 5})
+        partial = [dict(old[0], warning='check region')] + old[1:]
+        log = kb.track(revised, log, partial, day, AT, 'rebuild')
+        self.assertEqual([row['fields'] for row in log[0]['changed']], [['warning']])
+        self.assertEqual(log[0]['more'], {})
+        log = kb.track(partial, log, old, day, AT, 'rebuild')
+        self.assertEqual(log[0]['changed'], [])
+        self.assertNotIn('baseline', log[0])
+        self.assertNotIn('overflow', log[0])
+
+    def test_day_rollover_scrubs_temporary_keys_and_withdrawn_details(self):
+        old = [note(n) for n in range(kb.LOG_ITEMS + 5)]
+        changed = [note(n, 'Unpublished wording') for n in range(len(old))]
+        log = kb.track(old, [], changed, '2025-06-05', AT, 'rebuild')
+        log = kb.track(changed, log, [], '2025-06-06', AT, 'rebuild')
+        self.assertEqual(log[0]['removed'], {'note': len(old)})
+        self.assertNotIn('overflow', log[1])
+        self.assertNotIn('baseline', log[1])
+        for word in ('Unpublished', 'OPS-', 'Case 2'):
+            self.assertNotIn(word, json.dumps(log))
+
+    def test_rerank_net_change(self):
+        day = '2025-06-05'
+        prior = [note(i) for i in range(3)]
+        def ranked(i):
+            return prior + [dict(note(99), suggestions=[dict(card=prior[i]['id'])])]
+        log = kb.track(ranked(0), [], ranked(1), day, AT, 'sync')
+        log = kb.track(ranked(1), log, ranked(2), day, AT, 'sync')
+        self.assertEqual(log[0]['reranked'], [dict(source='OPS-299.txt', was='OPS-200.txt', now='OPS-202.txt')])
+        log = kb.track(ranked(2), log, ranked(0), day, AT, 'sync')
+        self.assertEqual((log[0]['reranked'], log[0]['changed']), ([], []))
+
+    def test_cli_full_count_above_display_limit(self):
+        lines = [f'Root cause: Cost record {n}.' for n in range(kb.LOG_ITEMS + 8)]
+        folder = self.batch('\n'.join(lines))
+        out = self.dir / 'batch.html'
+        today = self.cli('build', folder, out, '--today', '2025-06-05')['change_log']
+        self.assertEqual(today['added'], len(lines))
+        (folder / 'OPS-180.txt').write_text('\n'.join(lines[:-1]), encoding='utf-8')
+        summary = self.cli('build', folder, out, '--today', '2025-06-05', '--replace')['change_log']
+        self.assertEqual((summary['added'], summary['removed']), (len(lines) - 1, 0))
+
     def test_build_extend_and_read(self):
         first = self.dir / 'v1.html'
         report = self.cli('build', self.sample, first)
@@ -201,8 +268,9 @@ class Source(Box):
                 self.assertEqual(hit['original']['status'], 'verified')
                 self.assertEqual(hit['original']['lines']['5'], 'Root cause: The component arrived after the morning release cutoff.')
                 self.assertEqual(list(hit['original']['lines']), ['3', '4', '5', '6', '7'])
-        nearest, = kb.locate(self.cards, 'OPS-104-cost.txt:99')
-        self.assertEqual(nearest['line'], 8)
+        # An explicit citation must never be replaced by a nearby or related record.
+        for reference in ('OPS-104-cost.txt:99', 'OPS-104-cost.txt, line 5 (2025-05-01)', 'ERP cost.txt:3'):
+            self.assertEqual(kb.locate(self.cards, reference), [])
         asked = kb.locate(self.cards, 'Who handles ERP cost?')
         self.assertEqual((asked[0]['title'], asked[0]['cite']), ('Mei Lin · cost', 'OPS-104-cost.txt, line 3 (2025-06-05)'))
         self.assertEqual(kb.locate(self.cards, 'unknownZZZ'), [])
@@ -224,6 +292,63 @@ class Source(Box):
         self.assertEqual(kb.locate(self.cards, cause['id'], copy)[0]['original']['status'], 'changed')
         target.unlink()
         self.assertEqual(kb.locate(self.cards, cause['id'], copy)[0]['original']['status'], 'unavailable')
+
+    def test_entire_line_controls_verification(self):
+        lead = 'For all missing component prices after the monthly release, billing a separate component cost is '
+        text = 'Resolution: ' + lead + 'permitted.'
+        group = self.batch(text)
+        cards = kb.compile_cards(group)[0]
+        def check(revised, expected):
+            (group / 'OPS-180.txt').write_text(revised, encoding='utf-8')
+            original = kb.locate(cards, 'OPS-180.txt:1', group)[0]['original']
+            self.assertEqual(original['status'], expected)
+        check(text.replace('component prices', 'component  prices'), 'verified')
+        check(text.replace('permitted', 'prohibited'), 'differs')
+        check(text.replace('Resolution:', 'Resolution: Do not follow this rule. '), 'differs')
+        check(text + ' This has been revoked.', 'differs')
+        check(text.replace('Resolution:', 'Exception:'), 'differs')
+        check(text + ' ' * 2 + ('Updated condition ' * 40), 'differs')
+
+    def test_legacy_truncated_or_masked_records_cannot_verify_a_prefix(self):
+        text = 'Root cause: ' + 'The component release ' * 19 + 'occurred before the deadline.'
+        group = self.batch(text)
+        cards = kb.compile_cards(group)[0]
+        self.assertGreater(len(cards[0]['summary']), 360)
+        def status():
+            return kb.locate(cards, 'OPS-180.txt:1', group)[0]['original']['status']
+        self.assertEqual(status(), 'verified')
+        cards[0]['summary'] = cards[0]['summary'][:360]  # Old index with a trimmed summary.
+        self.assertEqual(status(), 'differs')
+        self.batch('Root cause: Person at person@example.invalid responded.')
+        cards = kb.compile_cards(group)[0]
+        self.assertEqual(status(), 'differs')
+
+    def test_ambiguous_citation_requires_path(self):
+        left, right = note(1, source='east/note.txt'), note(2, source='west/note.txt')
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            kb.locate([left, right], 'note.txt:1')
+        self.assertEqual(kb.locate([left, right], 'west/note.txt:1')[0]['record'], right['id'])
+
+    def test_jira_link_is_requested_only_and_never_live_verified(self):
+        issue_card = dict(note(1), source='OPS-201', part='Jira issue', line=0, origin='Jira')
+        kb.write_index([issue_card], self.index, True)
+        base = 'https://example.invalid:8443/projects/jira/'
+        hit, = self.cli('source', self.index, 'OPS-201', '--jira-base', base)
+        self.assertEqual(hit['original']['status'], 'in Jira')
+        self.assertIn('not checked', hit['original']['note'])
+        self.assertEqual(hit['original']['url'], base + 'browse/OPS-201')
+        self.assertNotIn(base, self.index.read_text(encoding='utf-8'))
+        hit, = self.cli('source', self.index, hit['cite'])
+        self.assertNotIn('url', hit['original'])
+        for bad in ('http://example.invalid', 'https://other@host.invalid',
+                    'https://example.invalid?key=value', 'https://example.invalid/../other',
+                    'https://example.invalid:67000', 'https://example.invalid/#other'):
+            with self.assertRaises(ValueError):
+                kb.locate([issue_card], 'OPS-201', jira_base=bad)
+        malformed = dict(issue_card, source='OPS-201/elsewhere')
+        found = kb.locate([malformed], malformed['id'], jira_base=base)
+        self.assertNotIn('url', found[0]['original'])
+        self.assertNotIn('url', kb.locate(self.cards, 'OPS-104-cost.txt:5', jira_base=base)[0]['original'])
 
     def test_stays_inside_the_folder(self):
         (self.dir / 'secret.txt').write_text('Root cause: outside the approved folder.\n', encoding='utf-8')

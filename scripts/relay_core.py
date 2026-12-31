@@ -8,6 +8,10 @@ import re
 import sqlite3
 
 import jira_read
+import attachments
+import investigation
+import routing
+import learning
 import knowledge as kb
 import similarity
 
@@ -22,11 +26,29 @@ def safe(line, length=250):
     return kb.scrub(line, length)
 
 
-def summarize(row):
+def _evidence(row, lines, day, subject):
+    """A signature in the issue description must not mask later comments."""
+    ranges = row.get('comment_ranges', [])
+    stop = ranges[0]['line'] - 1 if ranges else len(lines)
+    cards = kb.from_source(row['source'], 'Jira issue', '\n'.join(lines[:stop]), day, subject)
+    for ref in ranges:
+        start = ref['line'] - 1
+        body = '\n'.join(lines[start:ref['last']])
+        for card in kb.from_source(row['source'], 'Jira issue', body, ref['date'][:10], subject):
+            # Card identity includes the date and full issue line number.
+            card['line'] += start
+            del card['id']
+            cards.append(kb.card(**card))
+    return cards
+
+
+def summarize(row, track_evidence=False):
     """Keep short reported evidence. Do not store the full API response."""
     if row['status'] not in ('open', 'resolved') or row['id'] != 'jira:' + row['source']:
         raise ValueError('A Jira issue is required.')
-    subject = safe(row['title']) or 'Restricted subject'
+    live = 'comment_coverage' in row
+    subject = '' if live and investigation.sensitive(row['title']) else safe(row['title'])
+    subject = subject or 'Restricted subject'
     title = row['source'] + ' · ' + subject
     part = 'Jira issue'
     text = row['text']
@@ -36,19 +58,33 @@ def summarize(row):
     systems = kb.uniq(x.upper() for x in kb.SYS.findall(subject))
     system = systems[0] if len(systems) == 1 else ''
     day = row['updated'][:10]
-    cleaned = '\n'.join('' if SENSITIVE.search(line) or kb.SKIP.search(line)
-                        else line for line in text.splitlines())
-    evidence = kb.from_source(row['source'], part, cleaned, day, subject)
+    lines = ['' if SENSITIVE.search(line) or kb.SKIP.search(line)
+             or live and investigation.sensitive(line) else line
+             for line in text.splitlines()]
+    # Imported replay fixtures retain their original shape. Only authenticated
+    # Jira-shaped inputs provide comment coverage and literal label metadata.
+    details, dates = None, {}
+    if live:
+        details, dates = investigation.extract(row, lines)
+    cleaned = '\n'.join(lines)
+    evidence = _evidence(row, lines, day, subject)
     preview = []
-    for n, line in enumerate(text.splitlines(), 1):
+    extras = 0
+    for n, line in enumerate(lines, 1):
         clean = safe(line, 240)
         if not clean or SQL.search(clean) or re.match(r'(?i)^(?:hello|hi|thanks|dear|best regards|regards|--)(?:\W|$)', clean):
             continue
-        if len(preview) < 3:
+        if len(preview) < 3 and n not in dates and line != 'Reported in a Jira comment':
             preview.append(clean)
-        if len(evidence) < 14 and not kb.ATTR.fullmatch(line.strip()) and any(rx.search(clean) for _, rx in kb.CUES):
+        if kb.ATTR.fullmatch(line.strip()):
+            continue
+        targeted = details is not None and (investigation.role(line) or n in dates and investigation.outcome(line))
+        ordinary = len(evidence) < 14 and any(rx.search(clean) for _, rx in kb.CUES)
+        if ordinary or targeted and extras < 36:
+            extras += int(not ordinary)
             evidence.append(kb.card(
-                'note', subject + ' · Review', clean, row['source'], part, n, day, system, '', tickets,
+                'note', subject + ' · Review', clean, row['source'], part, n,
+                dates.get(n, day)[:10], system, '', tickets,
                 basis='candidate', warning='Check the Jira issue before promoting this claim.'))
     curated = []
     for c in evidence:
@@ -69,7 +105,28 @@ def summarize(row):
                          + [t for c in curated for t in c['tables']])
     record = {k: row[k] for k in ['id', 'source', 'when', 'updated', 'status']}
     record.update(title=title, text=matchtext[:2200], tickets=tickets)
-    return dict(record=record, focus=focus, evidence=curated)
+    packet = dict(record=record, focus=focus, evidence=curated)
+    if details is not None:
+        focus.update(investigation=details, jira_labels=row['jira_labels'])
+        for name in ('priority','status_name','issue_type','assignee'):
+            focus[name]=row.get(name,'')
+        if 'attachments' in row:
+            focus['attachments_enabled']=True
+            focus['reader_version']=row.get('reader_version')
+            focus['attachments']=[{k:v for k,v in f.items() if not k.startswith('_')} for f in row['attachments']]
+            # File text can supply search clues. It never creates an approved fact.
+            hints=' '.join(e['text'] for f in focus['attachments'] for e in f.get('excerpts',[]))
+            if hints:
+                record['text']=record['text'][:1750]+' '+hints[:448]
+    # Detect changed source wording even beyond the short index preview.
+    if track_evidence and row["status"] == "resolved":
+        focus['evidence_digest'] = sha256(cleaned.encode('utf-8')).hexdigest()
+    if 'routing' in row:
+        packet = routing.enrich(packet, row)
+    # Do not treat a duplicate, cancellation or rejected ticket as a solution.
+    if row.get('excluded_resolution'):
+        packet['focus']['excluded_resolution'] = True
+    return packet
 
 
 def reviewed_seed(path):
@@ -97,6 +154,7 @@ def seed_rows(cards):
 
 def compile_view(packets, seed):
     """Rebuild all links and rankings from the currently visible issues."""
+    routing.decorate(packets)
     ordered = sorted(packets, key=lambda p: (p['record']['updated'], p['record']['id']), reverse=True)
     cards = [c.copy() for c in seed]
     archive = list(seed_rows(seed))
@@ -112,7 +170,7 @@ def compile_view(packets, seed):
         cards.append(main)
         cards.extend(c.copy() for c in item['evidence'])
         # The latest resolution must predate the new case.
-        if row['status'] == 'resolved':
+        if row['status'] == 'resolved' and not main.get('excluded_resolution'):
             archive.append(dict(row, when=row['updated']))
     index = similarity.prepare(archive)
     anchored = kb.arrange(cards)
@@ -132,8 +190,8 @@ def stamp(now):
     return now.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
 
 
-def sync(cfg, home, jira_get, now=None):
-    """Publish a complete refresh and checkpoint only opaque digests and match IDs."""
+def sync(cfg, home, jira_get, now=None, file_key=None):
+    """Refresh a scoped snapshot, stage wiki drafts and checkpoint opaque IDs."""
     home = Path(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     database = home / DATABASE
@@ -150,7 +208,18 @@ def sync(cfg, home, jira_get, now=None):
         if saved and saved[0] != sig:
             raise ValueError('Source settings or identity changed. Use a fresh restricted state directory.')
         seed = reviewed_seed(cfg.get('reviewed_seed'))
-        packets = [summarize(r) for r in jira_read.snapshot(cfg['jira'], jira_get)]
+        if file_key and not cfg['jira'].get('include_attachments'):
+            raise ValueError('Attachment reading is disabled in this profile.')
+        # Complete pagination first. The agent and browser cannot supply download URLs.
+        rows=list(jira_read.snapshot(cfg['jira'],jira_get))
+        target=home/'CaseRelay.html'
+        earlier,log=[],[]
+        if target.is_file() and not target.is_symlink():
+            earlier,log=kb.load_index(target),kb.load_changes(target)
+        file_stats={}
+        if cfg['jira'].get('include_attachments'):
+            file_stats=attachments.materialize(rows,jira_get,earlier,file_key)
+        packets=[summarize(r,track_evidence=True) for r in rows]
         before = {key: (digest, json.loads(matches)) for key, digest, matches in
                   db.execute('SELECT id,digest,matches FROM seen')}
         current = {}
@@ -172,16 +241,15 @@ def sync(cfg, home, jira_get, now=None):
                      new=len(current.keys()-before.keys()), removed=len(before.keys()-current.keys()),
                      revised=sum(current[k] != before[k][0] for k in current.keys() & before.keys()),
                      suggested=sum(bool(c.get('suggestions')) for c in view), cards=len(view))
+        stats.update(file_stats)
         db.execute('DELETE FROM seen')
         db.executemany('INSERT INTO seen VALUES (?,?,?)',
                        [(k, digest, json.dumps(matches[k])) for k, digest in current.items()])
         db.execute('INSERT OR REPLACE INTO checkpoint VALUES(1,?)', (sig,))
-        target = home / 'CaseRelay.html'
-        earlier, log = [], []
-        if target.is_file() and not target.is_symlink():
-            earlier, log = kb.load_index(target), kb.load_changes(target)
         # The daily log names only records that are still visible. Removed issues are counted.
         moment = now or datetime.now(timezone.utc)
         log = kb.track(earlier, log, view, moment.astimezone().date().isoformat(), stamp(moment), 'sync')
-        kb.write_index(view, target, True, relay=stats, changes=log)
+        # Coordinate the human review inbox with the same complete snapshot.
+        learning.refresh(home, view, stats, lambda: kb.write_index(
+            view, target, True, relay=stats, changes=log))
     return stats

@@ -5,15 +5,15 @@ A complete, validated set is returned before any records are yielded. Treat the
 result as scoped evidence and replace the previous Jira snapshot atomically.
 """
 from datetime import datetime, timezone
+from hashlib import sha256
 import re
 from urllib.parse import urlsplit
 
-_FIELDS = 'summary,description,created,updated,project,status,resolution'
+import investigation
+import attachments
+
+_FIELDS = 'summary,description,created,updated,project,status,resolution,labels,priority,issuetype'
 _PROJECT = re.compile(r'[A-Z][A-Z0-9_]{0,31}')
-_RELEVANT = re.compile(
-    r'(?i)\b(?:root cause|cause|resolved|resolution|fix(?:ed)?|deployed|verified|'
-    r'workaround|confirmed|rollback|validation|reproduced|next check)\b|'
-    r'根因|原因|修复|验证|已解决|排查|复现|处理方法')
 _PAGES = 500
 
 
@@ -39,6 +39,10 @@ def validate(cfg):
     for name, limit in [('days', 365), ('max_issues', 10000)]:
         if type(cfg.get(name)) is not int or not 1 <= cfg[name] <= limit:
             raise ValueError(f'Jira {name} must be an integer from 1 to {limit}.')
+    if type(cfg.get('include_routing', True)) is not bool:
+        raise ValueError('Jira include_routing must be a boolean.')
+    if type(cfg.get('include_attachments',False)) is not bool:
+        raise ValueError('Jira include_attachments must be a boolean.')
     if type(cfg.get('include_comments', False)) is not bool:
         raise ValueError('Jira include_comments must be a boolean.')
 
@@ -91,21 +95,58 @@ def _plain(value):
     return ''.join(out).strip()
 
 
-def _comments(bundle):
-    """Optional sample of up to three unrestricted, outcome-related inline comments."""
-    if not isinstance(bundle, dict) or not isinstance(bundle.get('comments'), list):
-        return []
-    captured = []
-    for comment in reversed(bundle['comments']):
-        if (not isinstance(comment, dict) or comment.get('visibility') or
-                comment.get('jsdPublic') is False or comment.get('public') is False):
-            continue
-        body = _plain(comment.get('body'))
-        if body and len(body) <= 1500 and _RELEVANT.search(body):
-            captured.append('Reported in a Jira comment\n' + body)
-            if len(captured) == 3:
-                break
-    return list(reversed(captured))
+def _excluded(label):
+    """Administrative closure is not evidence of a successful fix."""
+    return isinstance(label, str) and label.strip().casefold() in {
+        'duplicate', 'cancelled', 'canceled', 'invalid', 'rejected', 'declined',
+        "won’t fix", "won't fix", 'wont fix', "won't do", "won’t do", 'wont do',
+        'cannot reproduce', 'could not reproduce', 'not a bug', 'not an issue',
+        '重复', '重复问题', '重复工单', '取消', '已取消', '拒绝', '无效', '不予处理', '无法复现'}
+
+
+def _routing(fields, created, updated, excluded):
+    """Collect eligible assignee display names and issue-level durations only."""
+    out = {}
+    if excluded:
+        out['exclude'] = True
+    seconds = fields.get('timespent')
+    if type(seconds) is int and 0 < seconds < 2**53:
+        out['work_hours'] = seconds / 3600
+    if fields.get('resolutiondate') is not None:
+        try:
+            ended = _utc(fields['resolutiondate'])
+            if not created <= ended <= updated:
+                raise ValueError
+            start, end = [datetime.fromisoformat(d.replace('Z', '+00:00')) for d in (created, ended)]
+            out.update(ended=ended, elapsed_hours=(end - start).total_seconds()/3600)
+        except ValueError:
+            # Never estimate elapsed time from the last update or rely on an invalid date.
+            out['exclude'] = True
+    person = fields.get('assignee')
+    if (not isinstance(person, dict) or person.get('active', True) is not True or
+            person.get('accountType', 'atlassian') != 'atlassian'):
+        return out
+    name = person.get('displayName')
+    if not isinstance(name, str):
+        return out
+    name = ' '.join(name.split())
+    ids = [person.get(k) for k in ('accountId', 'key', 'name')]
+    ids = [value.strip() for value in ids if isinstance(value, str) and value.strip()]
+    if (not ids or not name or len(name) > 90 or not any(c.isalpha() for c in name)
+            or any(not (c.isalpha() or c in " .,-’'·|()") for c in name)
+            or name.casefold() in {value.casefold() for value in ids}
+            or re.search(r'(?i)\b(?:bot|inactive|deleted|former user|unassigned|automation|anonymous)\b', name)):
+        return out
+    # Group in memory without passing through usernames, email addresses or raw API identities.
+    out.update(name=name, identity=sha256(ids[0].encode('utf-8')).hexdigest())
+    return out
+
+
+def display_field(value):
+    name=value.get('name') if isinstance(value,dict) else None
+    if not isinstance(name,str) or not 0<len(name)<=60 or investigation.sensitive(name):
+        return ''
+    return ' '.join(name.split())
 
 
 def _record(row, cfg):
@@ -133,14 +174,38 @@ def _record(row, cfg):
     if isinstance(label, str) and label:
         parts.append(('Jira resolution field' if done else 'Prior resolution field on open ticket')
                      + ' — ' + label)
+    # Share line coordinates with both the investigation and the evidence cards.
+    lines = '\n\n'.join(p for p in parts if p).splitlines()
+    ranges, coverage = [], 'disabled'
     if cfg.get('include_comments'):
-        parts.extend(_comments(f.get('comment')))
+        selected, coverage = investigation.comments(f.get('comment'), _plain, _utc)
+        for date, excerpt in selected:
+            if lines:
+                lines.append('')
+            lines.append('Reported in a Jira comment')
+            start = len(lines) + 1
+            lines.extend(excerpt)
+            ranges.append(dict(line=start, last=len(lines), date=date))
     created, updated = _utc(f.get('created')), _utc(f.get('updated'))
     if updated < created:
         raise ValueError('Jira update predates creation.')
-    return {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
-            'text': '\n\n'.join(p for p in parts if p), 'when': created, 'updated': updated,
-            'status': 'resolved' if done else 'open', 'tickets': [key]}
+    record = {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
+              'text': '\n'.join(lines), 'when': created, 'updated': updated,
+              'comment_ranges': ranges, 'comment_coverage': coverage,
+              'jira_labels': investigation.labels(f.get('labels')),
+              'status': 'resolved' if done else 'open', 'tickets': [key]}
+    excluded = done and (_excluded(label) or _excluded(status.get('name') if isinstance(status, dict) else None))
+    if excluded:
+        record['excluded_resolution'] = True
+    record.update(priority=display_field(f.get('priority')),issue_type=display_field(f.get('issuetype')),
+                  status_name=display_field(status),assignee='')
+    if cfg.get('include_routing', True):
+        routed=_routing(f,created,updated,excluded)
+        record['assignee']=routed.get('name','')
+        record['routing']=routed if done else {}
+    if cfg.get('include_attachments'):
+        record['attachments']=attachments.inventory(f.get('attachment',[]))
+    return record
 
 
 def snapshot(cfg, get_json):
@@ -155,6 +220,10 @@ def snapshot(cfg, get_json):
     projects = ', '.join(f'"{p}"' for p in cfg['projects'])
     jql = f'project IN ({projects}) AND updated >= "-{cfg["days"]}d" ORDER BY created ASC, key ASC'
     fields = _FIELDS + (',comment' if cfg.get('include_comments') else '')
+    if cfg.get('include_attachments'):
+        fields+=',attachment'
+    if cfg.get('include_routing', True):
+        fields += ',assignee,timespent,resolutiondate'
     limit = cfg['max_issues']
     seen_tokens, records = set(), {}
     token, expected, offset = None, None, 0

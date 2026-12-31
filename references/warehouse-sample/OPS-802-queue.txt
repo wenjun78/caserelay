@@ -1,0 +1,6 @@
+Title: WMS orders stuck in the shipping queue
+Date: 2025-07-09
+Symptom: Orders stayed in the shipping queue for MY.
+Root cause: A stock count held the warehouse lock.
+Verification: Check whether a stock count is open.
+Exception: Restarting the sync service during a stock count discards the count.

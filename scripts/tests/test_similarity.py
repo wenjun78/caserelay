@@ -66,6 +66,19 @@ class SimilarityTests(unittest.TestCase):
                 self.assertEqual(similar(self.new, [record("OPS-111", title)]), [])
         self.assertEqual(similar(self.new, []), [])
 
+    def test_other_subjects_match_on_the_title(self):
+        title = "Finance user cannot open the month-end report"
+        new = record("OPS-300", title, when="2025-04-03T08:00:00Z", status="open")
+        prior = record("OPS-31", title, text="The report role was not carried over.")
+        hit, = similar(new, [prior])
+        self.assertEqual(hit["source"], "OPS-31")
+        self.assertEqual(hit["matched"], ["cannot", "finance", "month-end", "open"])
+        for weak in ("Finance team asks for a new report", "Cannot open the door badge reader report",
+                     "Please check the month-end closing", "User cannot log in", "Report request",
+                     "Finance user cannot open the year-end report"):
+            with self.subTest(title=weak):
+                self.assertEqual(similar(new, [record("OPS-32", weak)]), [])
+
     def test_bilingual(self):
         prior = record("OPS-88", "ERP 组件成本缺失，马来西亚发布截止后")
         self.assertIn("cost", similar(self.new, [prior])[0]["matched"])

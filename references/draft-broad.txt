@@ -1,0 +1,6 @@
+Title: MY ERP component cost missing on a new quote
+Date: 2025-06-19
+Scope: MY ERP quotes
+Symptom: One component cost was missing from a new quote.
+Resolution: Always request a separate price when a component cost is blank.
+Verification: Confirm release inclusion (OPS-104) and check the parent cost mapping (OPS-125).

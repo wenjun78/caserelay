@@ -1,0 +1,574 @@
+"""Private, scoped case wiki. A completed Jira refresh can only propose content."""
+from contextlib import closing, contextmanager
+from datetime import datetime
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+
+import editor
+import attachments
+import guide
+import pricers
+import tagging
+import knowledge as kb
+
+DB = 'wiki.sqlite3'
+MAX_TEXT = 6000
+ENGLISH = {'root cause':'Root cause','diagnosis':'Root cause','finding':'Finding',
+           'resolution':'Resolution','fix':'Resolution','workaround':'Workaround',
+           'verification':'Verification','next check':'Verification','scope':'Scope',
+           'symptom':'Symptom','observation':'Symptom','exception':'Exception',
+           'limitation':'Exception'}
+LABELS = {**ENGLISH,'根因':'Root cause','结论':'Finding','处理方法':'Resolution',
+          '修复':'Resolution','验证':'Verification','范围':'Scope','现象':'Symptom',
+          '例外':'Exception','注意事项':'Exception'}
+EXCLUDED = re.compile(r'(?i)\b(?:password|api[_-]?key|bearer|client[_-]?secret|jdbc:)\b|'
+                      r'\S+@\S+|\b(?:select|delete|insert|update)\b.{1,150}\b(?:from|into|set)\b')
+DECISIONS = {'approve','return','reject','apply','reopen'}
+
+
+def dump(obj):
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+
+
+def signature(obj):
+    return hashlib.sha256(dump(obj).encode()).hexdigest()
+
+
+def stamp():
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+@contextmanager
+def transaction(home, change=False, initialize=False):
+    path = Path(home)/DB
+    if path.is_symlink() or not initialize and not path.is_file():
+        raise ValueError('A successful complete sync is required before opening this workspace.')
+    with closing(sqlite3.connect(path.resolve().as_uri()+('?mode=rwc' if initialize else
+                                '?mode=rw' if change else '?mode=ro'),uri=True,timeout=8)) as db, db:
+        if change:
+            db.execute('PRAGMA secure_delete=ON')
+        db.execute('BEGIN IMMEDIATE' if change else 'BEGIN')
+        if initialize:
+            db.execute('CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, snapshot TEXT, as_of TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS cases (key TEXT PRIMARY KEY, body TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at TEXT, actor TEXT, key TEXT, event TEXT, reason TEXT, rev INTEGER)')
+            db.execute('CREATE TABLE IF NOT EXISTS editions (key TEXT, version INTEGER, body TEXT, PRIMARY KEY (key,version))')
+            db.execute('CREATE TABLE IF NOT EXISTS serial (id INTEGER PRIMARY KEY AUTOINCREMENT)')
+        yield db
+
+
+def next_revision(db):
+    # Never reuse a review ID when an issue is withdrawn, then becomes visible again.
+    number = db.execute('INSERT INTO serial DEFAULT VALUES').lastrowid
+    db.execute('DELETE FROM serial')
+    return number
+
+
+def event(db, who, key, verb, why, rev):
+    db.execute('INSERT INTO events(at,actor,key,event,reason,rev) VALUES(?,?,?,?,?,?)',
+               (stamp(),who,key,verb,why,rev))
+
+
+def put(db,key,entry):
+    db.execute('INSERT OR REPLACE INTO cases VALUES(?,?)',(key,dump(entry)))
+
+
+def records(db):
+    return {k:json.loads(body) for k,body in db.execute('SELECT key,body FROM cases ORDER BY key')}
+
+
+def tickets_from(view, jira_base=None):
+    """Keep only visible, minimized ticket evidence. Never expose raw API identities."""
+    base = kb._jira_base(jira_base) if jira_base else None
+    lookup = {c['id']:c['source'] for c in view if c.get('received')}
+    evidence = {}
+    for c in view:
+        if c.get('part')!='Jira issue' or c['kind']!='note' or not c.get('line'):
+            continue
+        label = c['title'].rpartition(' · ')[-1]
+        if label.lower() not in LABELS and c.get('basis')!='candidate':
+            continue
+        field = LABELS.get(label.lower(),'')
+        text = c['summary']
+        if EXCLUDED.search(text) or kb.SKIP.search(text):
+            continue
+        evidence.setdefault(c['source'],[]).append(dict(line=c['line'],field=field,
+                 text=(field+': ' if field else '')+text))
+    tickets=[]
+    for c in view:
+        if c.get('part')!='Jira issue' or not c.get('received'):
+            continue
+        key=c['source']
+        similar=[dict(key=lookup[h['card']],matched=h['matched'],differences=h['differences'])
+                 for h in c.get('suggestions',[]) if h['card'] in lookup]
+        t=dict(key=key,title=c['title'].removeprefix(key+' · '),summary=c['summary'],
+               status=c['basis'],date=c['date'],url=base+'/browse/'+key if base else '',
+               similar=similar,duplicates=c.get('duplicates',[]),handlers=c.get('handlers',[]),
+               evidence=sorted(evidence.get(key,[]),key=lambda x:x['line']))
+        t['updated']=c.get('changed',c['date'])
+        for name in ('priority','status_name','assignee','issue_type','attachments','attachments_enabled',
+                     'investigation','jira_labels','handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
+            if name in c:
+                t[name]=c[name]
+        raw={e['line']:e['text'] for name in ('thread','cause','resolution','verification')
+             for e in t.get('investigation',{}).get(name,[])}
+        for e in t['evidence']:
+            if raw.get(e['line']) and raw[e['line']]!=e['text']:
+                e['original']=raw[e['line']]
+        tickets.append(t)
+    return tickets
+
+
+def candidate(ticket):
+    """Extract observations. Never manufacture a fix from a Jira 'Done' field."""
+    fields=[]
+    for e in ticket['evidence']:
+        text=e['text']
+        if not e['field']:
+            # Preserve an unstructured finding as reported evidence, pending a reviewer.
+            if any(rx.search(text) for k,rx in kb.CUES if k in ('finding','action')):
+                text='Reported context: '+text
+            else:
+                continue
+        if text not in fields:
+            fields.append(text)
+    if not any(s.startswith('Scope:') for s in fields):
+        scope=editor._scope(ticket['title']+' '+ticket['summary'])
+        parts=[v for cat in ('system','market','organization','environment') for v in sorted(scope[cat])]
+        if parts:
+            fields.insert(0,'Scope: '+' / '.join(parts))
+    if not any(s.startswith('Symptom:') for s in fields):
+        fields.insert(0,'Symptom: '+ticket['title'])
+    if not any(s.startswith(('Root cause:','Finding:','Resolution:','Workaround:')) for s in fields):
+        # Use a short readable excerpt to help a senior complete sparse closure notes.
+        summary=re.split('Jira resolution field',ticket['summary'])[0].strip()
+        if summary and not EXCLUDED.search(summary) and summary != ticket['title']:
+            fields.append('Reported context: '+summary)
+    return '\n'.join(fields)
+
+
+def active(rows):
+    return [e['page'] for e in rows.values() if e.get('page') and not e.get('suspended')]
+
+
+def _files(ticket):
+    # Do not fold different file evidence into one unreviewed proposal.
+    return tuple(sorted((f['id'],f['name'],f['size'],f.get('digest',''),
+                         signature(f.get('excerpts',[]))) for f in ticket.get('attachments',[])))
+
+
+def _source(ticket):
+    # Worklog, assignment and poll timestamps do not affect wiki text.
+    facts=[ticket['title'],ticket['summary'],ticket['evidence'],ticket.get('evidence_digest')]
+    if ticket.get('attachments'):
+        facts.append(_files(ticket))
+    return signature(facts)
+
+
+def mentioned_keys(key,text,sources):
+    # A short Jira key can look like a component ID. Match this project, other
+    # visible Jira records and explicit ticket references, not arbitrary SKUs.
+    project=key.partition('-')[0]
+    hits=set()
+    for match in guide._KEY.finditer(text):
+        name=match[0].upper()
+        prefix=text[:match.start()].rstrip()
+        if (name in sources or name.partition('-')[0]==project or
+                re.search(r'(?i)(?:see|ticket|issue|jira|case|ref|参见|工单|参考)[:：# ]*$',prefix)):
+            hits.add(name)
+    return hits
+
+
+def citations(key, text, sources):
+    # Permit additional sources only in this project and only for eligible resolutions.
+    mentioned=mentioned_keys(key,text,sources)
+    return [key]+sorted(k for k in mentioned if k!=key and k in sources
+                        and k.partition('-')[0]==key.partition('-')[0])
+
+
+def issues(text, key, sources, prior, original, comparisons=(), revalidate=False):
+    errors=[]
+    attrs=[m for line in text.splitlines() if (m:=kb.ATTR.fullmatch(line.strip()))]
+    labels={LABELS.get(m[1].lower()) for m in attrs if m[2].strip().lower().strip(' .。!！') not in
+            {'unknown','pending','tbd','none','n/a','done','resolved','closed','fixed','ok','未确认','待确认','已解决','已处理','完成'}}
+    for accepted, message in [
+        ({'Scope'},'Specify the applicable scope, such as market and system.'),
+        ({'Root cause','Finding','Resolution','Workaround'},'Add a supported finding, cause or resolution.'),
+        ({'Verification'},'Record how the outcome was verified.')]:
+        if not labels & accepted:
+            errors.append(message)
+    if text.strip()==prior.strip() and not revalidate:
+        errors.append('No content changed. Explain the new information or reject this draft.')
+    if EXCLUDED.search(text) or kb.SKIP.search(text):
+        errors.append('Redact sensitive content before review.')
+    stated=editor._scope(guide._field(text,{'scope','范围'}))
+    actual=editor._scope(original)
+    if any(actual[k] and v and not v.issubset(actual[k]) for k,v in stated.items()):
+        errors.append('The proposed scope differs from this case. Check the market, environment and system.')
+    unknown=mentioned_keys(key,text,sources) - set(citations(key,text,sources))
+    if unknown:
+        errors.append('Resolve unknown citations before applying: '+', '.join(sorted(unknown)))
+    if len(text)>MAX_TEXT:
+        errors.append('Shorten the article before application.')
+    if any(len(line)>420 for line in text.splitlines()):
+        errors.append('Split long claims into shorter lines for review.')
+    # Challenge the proposed action against observed facts, including the original ticket.
+    evidence=[]
+    for number, line in enumerate(original.splitlines(),1):
+        match=kb.ATTR.fullmatch(line)
+        if match:
+            evidence.append(kb.card('note','Case · '+match[1],match[2],key,'Jira issue',number,
+                                    tickets=[key],basis='reported'))
+    if evidence:
+        try:
+            review_text=as_rules(text)
+            report=editor.review(evidence,review_text,key+'.txt')
+            # Similar causes can be different. Use other tickets to challenge broad actions only.
+            # The symptom lines let the editor decide whether another ticket is the same kind of case.
+            if comparisons:
+                others=[]
+                for related in comparisons:
+                    for e in related['evidence']:
+                        if e['field'] in ('Finding','Root cause','Scope','Symptom','Verification'):
+                            others.append(kb.card('note',related['title']+' · '+e['field'],
+                                e['text'].partition(': ')[-1],related['key'],'Jira issue',e['line'],
+                                tickets=[related['key']],basis='reported'))
+                if others:
+                    for x in editor.review(others,review_text,key+'.txt')['counterexamples']:
+                        errors.append(x['existing']['source']+' · '+x['why'])
+            # A cause recorded on this ticket is named, like one from another ticket.
+            errors.extend((x['existing']['source']+' · ' if x['check']=='recorded cause' else '')+x['why']
+                          for x in report.get('counterexamples',[]))
+            errors.extend(x['detail'] for x in report.get('contradictions',[]))
+        except ValueError:
+            errors.append('Supply shorter, reviewable statements.')
+    return list(dict.fromkeys(errors))
+
+
+def check_draft(d,original,sources,comparisons):
+    key=d['key']
+    d['sources']=citations(key,d['text'],sources)
+    d['issues']=issues(d['text'],key,sources,d['before'],original,comparisons,d.get('revalidate',False))
+
+
+def as_rules(text):
+    # A reviewer's instruction is checked as a rule, like a resolution.
+    return re.sub(r'(?im)^(?:instruction|操作指引)\s*[:：]', 'Resolution:',text)
+
+
+def comparison_set(ticket,sources,general=False):
+    # Keep the cross-case check small. Only relevant approved or historical sources
+    # in the same project should challenge a new instruction.
+    project=ticket['key'].partition('-')[0]
+    declared=set(citations(ticket['key'],ticket.get('summary',''),sources))
+    for key in declared-{ticket['key']}:
+        yield sources[key]
+    recorded=[]
+    for item in sources.values():
+        if item['key'] in declared or item['key'].partition('-')[0]!=project:
+            continue
+        causes=[e for e in item['evidence'] if e['field'] in ('Finding','Root cause')]
+        if any(editor._LATE.search(e['text']) or editor._BUNDLED.search(e['text']) for e in causes):
+            yield item
+        elif causes:
+            recorded.append(item)
+    if general:
+        # Any other ticket with a recorded cause can be a counterexample. Nearest symptom first.
+        seen=editor.words(ticket['title'])
+        recorded.sort(key=lambda item:(-editor.overlap(seen,editor.words(item['title']))[0],item['key']))
+        yield from recorded
+
+
+def comparisons_for(ticket,sources,text):
+    """Other resolved tickets that may challenge a rule in this draft.
+
+    A pricing action is compared as before. Any rule that claims to cover the
+    symptom is compared with every recorded cause, whatever the subject.
+    """
+    try:
+        general=bool(editor.general_rules(editor.read_note(as_rules(text))))
+    except ValueError:
+        general=False
+    if not (general or editor._PRICE_ACTION.search(text)):
+        return []
+    result=[]
+    for item in comparison_set(ticket,sources,general):
+        result.append(item)
+        if len(result)==40:
+            break
+    return result
+
+
+def make_draft(db,ticket,sources,old=None):
+    key=ticket['key']
+    old=old or {}
+    page=old.get('page')
+    text=candidate(ticket)
+    before=page['text'] if page else ''
+    draft=dict(key=key,title=ticket['title'],base=page['version'] if page else 0,
+               rev=next_revision(db),text=text,before=before,sources=[key],messages=[])
+    if old:
+        # Keep prior feedback visible when new evidence supersedes the text being reviewed.
+        draft['messages']=old['draft']['messages'][-80:]+[dict(role='agent',at=stamp(),
+            text='The source changed. Recheck the new draft and any earlier reviewer instructions.')]
+    if old.get('original')==text:
+        # A change outside the excerpt still requires explicit reconfirmation.
+        previous=old['draft']
+        draft['text']=before if previous['status']=='rejected' and before else previous['text']
+    elif before:
+        # Keep human-authored instructions visible for the new review.
+        extras=[line for line in before.splitlines() if
+                re.match(r'(?i)^\s*(?:instructions?|操作指引)\s*[:：]',line) and line not in text.splitlines()]
+        draft['text']='\n'.join([text]+extras)
+    draft['revalidate']=bool(before)
+    check_draft(draft,text,sources,comparisons_for(ticket,sources,draft['text']))
+    draft['status']='held' if draft['issues'] else 'pending'
+    row=dict(source=_source(ticket),original=text,draft=draft,page=page,suspended=bool(page))
+    event(db,'CaseRelay',key,'updated draft' if old else 'drafted',
+          'Source changed. Prior approval does not carry forward.' if old else
+          'Resolved Jira ticket. Senior review required.',draft['rev'])
+    row['dependencies']={k:_source(sources[k]) for k in draft['sources'][1:]}
+    return row
+
+
+def recheck(db,row,ticket,sources):
+    """Show a challenge from a ticket that was resolved after this draft was written.
+
+    Without this the draft stays pending with no issue listed and approval is refused with
+    no visible reason. An approval given before the new evidence does not carry forward.
+    """
+    d=row['draft']
+    if d['status'] not in ('pending','held','approved'):
+        return
+    before=list(d['issues'])
+    check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+    if d['issues']==before:
+        return
+    d['status']='held' if d['issues'] else 'pending'
+    row.pop('approval',None)
+    d['messages']=d['messages'][-80:]+[dict(role='agent',at=stamp(),
+        text='Other resolved tickets changed. The checks on this draft were run again.')]
+    d['rev']=next_revision(db)
+    put(db,d['key'],row)
+    event(db,'CaseRelay',d['key'],'rechecked','Other resolved tickets changed. Review the draft again.',d['rev'])
+
+
+def refresh(home, view, stats, publish):
+    """Stage only new resolution evidence. Never auto-approve and never modify Jira."""
+    tickets=tickets_from(view)
+    selected={t['key']:t for t in tickets if t['status']=='resolved' and not t.get('excluded_resolution')}
+    with transaction(home,True,True) as db:
+        old=records(db)
+        gone=old.keys()-selected.keys()
+        # Withdraw dependent articles as well. Do not keep secondary copies of
+        # revoked issue excerpts in historical editions or reviewer threads.
+        for key,entry in old.items():
+            if any(k not in selected for k in entry.get('dependencies',{})):
+                gone.add(key)
+        for key in gone:
+            for table in ('cases','editions','events'):
+                db.execute('DELETE FROM '+table+' WHERE key=?',(key,))
+            del old[key]
+        if gone:
+            event(db,'CaseRelay','', 'withdrawn',f'{len(gone)} sources no longer eligible.',0)
+        made=0
+        # Only identical statements in the same project/scope can collapse.
+        known={}
+        for key,r in old.items():
+            if key in selected and r['source']==_source(selected[key]) and r['draft']['status']!='rejected':
+                known.setdefault((key.partition('-')[0],r['original'],_files(selected[key])),key)
+        for key,ticket in sorted(selected.items()):
+            prior=old.get(key)
+            if (prior and prior['source']==_source(ticket) and
+                    all(_source(selected[k])==sig for k,sig in prior.get('dependencies',{}).items())):
+                recheck(db,prior,ticket,selected)
+                continue
+            label=(key.partition('-')[0],candidate(ticket),_files(ticket))
+            if label in known and not prior:
+                # A separate source stays accessible in history. Do not create another
+                # review for identical content. The remaining source is reconsidered
+                # next sync if its original leaves the permitted window.
+                continue
+            row=make_draft(db,ticket,selected,prior)
+            if prior:
+                # Historical editions and past messages may still reference these sources.
+                for link in prior.get('dependencies',{}):
+                    row['dependencies'][link]=_source(selected[link])
+            put(db,key,row)
+            known[label]=key
+            made+=1
+        stats['wiki_proposals']=made
+        db.execute('INSERT OR REPLACE INTO meta VALUES(1,?,?)',(signature(view),stats['as_of']))
+        publish()
+
+
+def clean(value,limit):
+    if not isinstance(value,str) or not value.strip() or len(value)>limit:
+        raise ValueError('Provide a nonempty entry within the length limit.')
+    if (kb.SKIP.search(value) or EXCLUDED.search(value) or
+            any(ord(ch)<32 and ch not in '\n\r\t' for ch in value)):
+        raise ValueError('Use only redacted text. Remove personal addresses, links, secrets and SQL.')
+    return value.strip()
+
+
+def apply_action(db, row, ticket, actor, action, p, sources):
+    """One transaction, exact revision, explicit confirmation and a recorded reason."""
+    d=row['draft']
+    key=d['key']
+    if type(p.get('rev'))!=int or d['rev']!=p['rev']:
+        raise ValueError('A newer version exists. Refresh and inspect its changes.')
+    if d['status'] in ('applied','rejected') and action!='reopen':
+        raise ValueError('Open a fresh revision before changing this decision.')
+    if d['status']=='stale':
+        raise ValueError('A new review is required.')
+    lang=p.get('lang','en')
+    why=clean(p.get('reason'),300) if action in DECISIONS else ''
+    if action=='reopen':
+        if d['status'] not in ('applied','rejected'):
+            raise ValueError('This proposal is already open.')
+        page=row.get('page')
+        d.update(base=page['version'] if page else 0,before=page['text'] if page else '',
+                 text=page['text'] if page and not row.get('suspended') else d['text'],
+                 revalidate=bool(row.get('suspended')),status='returned')
+        check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+        if d['revalidate'] and not d['issues']:
+            d['status']='pending'
+    elif action in ('feedback','revise','edit','agent_reply','agent_revision'):
+        message=clean(p.get('text'),MAX_TEXT if action in ('edit','agent_revision') else 1000)
+        changed=False
+        if action in ('agent_reply','agent_revision'):
+            reply=message if action=='agent_reply' else 'Agent proposed new wording. Please review the complete change.'
+            if action=='agent_revision':
+                changed=d['text']!=message
+                d['text']=message
+        else:
+            d['messages'].append(dict(role='senior',text=message,actor=actor,at=stamp()))
+            if action=='feedback':
+                reply=guide.discuss(d,ticket,message,lang)
+            elif action=='revise':
+                new,reply=guide.rewrite(d,ticket,message,lang)
+                changed=d['text']!=new
+                d['text']=clean(new,MAX_TEXT)
+            else:
+                changed=d['text']!=message
+                d['text']=message
+                reply='已保存手动修改，请再次审核。' if lang=='zh' else 'Manual revision saved. Review it again before approval.'
+        d['messages'].append(dict(role='agent',text=reply,at=stamp()))
+        check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+        if d['issues']:
+            d['status']='held'
+        elif d['status']!='returned' or changed:
+            d['status']='pending'
+        why='Draft changed. A new decision is required.' if changed else 'Discussion recorded. No edit applied.'
+    elif action in ('return','reject'):
+        d['status']='returned' if action=='return' else 'rejected'
+        d['messages'].append(dict(role='senior',text=why,actor=actor,at=stamp()))
+    elif action in ('approve','apply'):
+        required='pending' if action=='approve' else 'approved'
+        check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+        if d['status']!=required or d['issues'] or row['source']!=_source(ticket):
+            raise ValueError('Review the latest evidence and clear outstanding issues first.')
+        if action=='approve':
+            d['status']='approved'
+            row['approval']=signature([row['source'],d['base'],d['text']])
+        else:
+            if row.get('approval')!=signature([row['source'],d['base'],d['text']]):
+                raise ValueError('Approved text or evidence changed. A new review is required.')
+            version=d['base']+1
+            page=dict(key=key,title=d['title'],version=version,text=d['text'])
+            db.execute('INSERT INTO editions VALUES(?,?,?)',(key,version,dump(page)))
+            row.update(page=page,suspended=False)
+            d['status']='applied'
+    else:
+        raise ValueError('This action is unavailable.')
+    if action in ('agent_reply','agent_revision'):
+        d['messages'][-1]['actor']=actor
+    if d['status']!='approved':
+        row.pop('approval',None)
+    row.setdefault('dependencies',{}).update({k:_source(sources[k]) for k in d['sources'][1:]})
+    d['rev']=next_revision(db)
+    put(db,key,row)
+    event(db,actor,key,action,why,d['rev'])
+
+
+def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agent=False):
+    """Return one coherent desk view, no senior notes in the analyst channel."""
+    p=payload or {}
+    change=action not in ('state','ask','brief','history','inbox')
+    if action in ('agent_reply','agent_revision'):
+        if not agent:
+            raise ValueError('Agent responses require the local prompt bridge.')
+    elif change and (not reviewer or agent):
+        raise ValueError('Senior reviewer access required. Assignment stays manual in Jira.')
+    with transaction(home,change) as db:
+        meta=db.execute('SELECT snapshot,as_of FROM meta WHERE id=1').fetchone()
+        view=kb.load_index(Path(home)/'CaseRelay.html')
+        if not meta or meta[0]!=signature(view):
+            raise ValueError('The workspace snapshot changed. Run another complete sync.')
+        tickets=tickets_from(view,jira_base)
+        by_key={t['key']:t for t in tickets}
+        label_rules=tagging.policy(home)
+        for t in tickets:
+            t['labels']=tagging.classify(t,label_rules)
+        directory=pricers.directory(view)
+        rows=records(db)
+        if action=='inbox':
+            if not agent:
+                raise ValueError('The feedback queue requires an authorized agent.')
+            return [dict(key=d['key'],rev=d['rev'],status=d['status'],
+                         feedback=bool(d['messages']),last_role=d['messages'][-1]['role'] if d['messages'] else '')
+                    for d in sorted((row['draft'] for row in rows.values()),key=lambda x:-x['rev'])
+                    if d['status'] in ('pending','returned','held')]
+        key=p.get('key','')
+        if action!='state' and key not in by_key:
+            raise ValueError('Select a ticket in the current snapshot.')
+        if change:
+            if key not in rows:
+                raise ValueError('No open wiki proposal for this ticket.')
+            sources={k:t for k,t in by_key.items() if t['status']=='resolved' and not t.get('excluded_resolution')}
+            apply_action(db,rows[key],by_key[key],actor,action,p,sources)
+        wiki=active(rows)
+        if action=='history':
+            return [json.loads(r[0]) for r in db.execute(
+                'SELECT body FROM editions WHERE key=? ORDER BY version DESC',(key,))] if reviewer else []
+        prepared=guide.prepare(tickets,wiki)
+        for t in tickets:
+            if t['key']==key or (t['status']=='open' and action!='brief'):
+                t.update(guide.advise(t,tickets,prepared))
+                t['steps_zh']=guide.advise(t,tickets,prepared,'zh')['steps']
+            else:
+                t.update(steps=[],guidance=[])
+        for t in tickets:
+            if 'attachments' in t:
+                t['attachments']=[{k:v for k,v in f.items() if k not in ('digest','mime')} for f in t['attachments']]
+        if action=='brief':
+            target=by_key[key]
+            refs=[h['key'] for h in target['similar']+target['duplicates']]
+            refs.extend(k for h in target['handlers'] for k in h['keys'])
+            refs.extend(r['key'] for r in target['guidance'])
+            if (reviewer or agent) and key in rows:
+                refs.extend(rows[key]['draft']['sources'][1:])
+            result=dict(ticket=target,references=[by_key[k] for k in kb.uniq(refs) if k in by_key],
+                        as_of=meta[1],assignment='manual only')
+            if (reviewer or agent) and key in rows:
+                result['proposal']=rows[key]['draft']
+            return result
+        drafts=[r['draft'] for r in rows.values()] if reviewer else []
+        drafts.sort(key=lambda x:(x['status'] in ('applied','rejected'),-x['rev']))
+        log=[]
+        if reviewer:
+            for r in db.execute('SELECT at,actor,key,event,reason,rev FROM events ORDER BY id DESC LIMIT 500'):
+                log.append(dict(zip(('at','actor','key','event','reason','rev'),r)))
+        state=dict(demo=False,actor=actor,reviewer=reviewer,as_of=meta[1],tickets=tickets,
+                   wiki=wiki,drafts=drafts,log=log,pricers=directory)
+        if action=='ask':
+            text=clean(p.get('text'),1500)
+            lang=p.get('lang','en')
+            state['answer']=(attachments.answer(tickets,key,text,lang) or
+                             pricers.answer(directory,text,lang,ticket=by_key[key]) or
+                             tagging.answer(by_key[key],text,lang) or
+                             guide.answer(by_key[key],tickets,text,lang))
+        return state

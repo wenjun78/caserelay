@@ -10,6 +10,8 @@
     "days": 150,
     "max_issues": 2000,
     "include_comments": false,
+    "include_attachments": false,
+    "include_routing": true,
     "auth": "managed"
   }
 }
