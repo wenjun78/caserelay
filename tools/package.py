@@ -6,6 +6,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = """
 SKILL.md
 references/CaseRelay_Demo.html
+references/review.md
+references/review-demo.html
+references/draft-broad.txt
+references/draft-scoped.txt
 references/R1-cells.csv
 references/R2-cells.csv
 references/author.md
@@ -47,6 +51,8 @@ scripts/radar.py
 scripts/relay_api.py
 scripts/relay_core.py
 scripts/run_tests.py
+scripts/review.py
+scripts/tests/test_review.py
 scripts/selftest.py
 scripts/similarity.py
 scripts/sql_catalog.py
@@ -61,23 +67,59 @@ scripts/tests/test_sync.py
 """.split()
 
 
-def build():
-    destination = ROOT / "dist" / "caserelay.zip"
+REVIEW_FILES = """
+SKILL.md
+references/review.md
+references/review-demo.html
+references/draft-broad.txt
+references/draft-scoped.txt
+references/wiki-example.md
+references/explorer.html
+references/knowledge-demo.html
+references/knowledge-sample/OPS-104-component.sql
+references/knowledge-sample/OPS-104-cost.txt
+references/knowledge-sample/OPS-104-release.sql
+references/knowledge-sample/OPS-105-price.txt
+references/knowledge-sample/OPS-106-system.txt
+references/knowledge-update/OPS-125-cost.txt
+scripts/contacts.py
+scripts/editor.py
+scripts/knowledge.py
+scripts/similarity.py
+scripts/sql_catalog.py
+scripts/review.py
+scripts/run_tests.py
+scripts/tests/test_review.py
+""".split()
+
+
+def build(review_only=False):
+    files = REVIEW_FILES if review_only else FILES
+    if not set(REVIEW_FILES).issubset(FILES) or len(files) != len(set(files)):
+        raise ValueError("Invalid file manifest.")
+    destination = ROOT / "dist" / ("caserelay-review.zip" if review_only else "caserelay.zip")
     destination.parent.mkdir(exist_ok=True)
     with ZipFile(destination, "w") as archive:
-        for relative in FILES:
+        for relative in files:
             path = ROOT / relative
             if not path.is_file() or path.is_symlink() or ROOT not in path.resolve().parents:
                 raise ValueError(f"Invalid distribution file {relative}")
+            data = path.read_bytes()
+            if review_only and relative == 'SKILL.md':
+                core, divider, _ = data.decode('utf-8').partition('## Optional workflows in the full package')
+                if not divider:
+                    raise ValueError("Missing boundary for the review edition.")
+                data = (core.replace('name: caserelay\n', 'name: caserelay-review\n',1).rstrip()+'\n').encode()
             entry = ZipInfo(relative, date_time=(2025, 1, 1, 0, 0, 0))
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
-            archive.writestr(entry, path.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+            archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
     with ZipFile(destination) as archive:
-        if archive.namelist() != FILES or archive.testzip() is not None:
+        if archive.namelist() != files or archive.testzip() is not None:
             raise RuntimeError("Distribution validation failed.")
-    print(f"Built {destination.name} from {len(FILES)} approved paths.")
+    print(f"Built {destination.name} from {len(files)} approved paths.")
 
 
 if __name__ == "__main__":
     build()
+    build(review_only=True)

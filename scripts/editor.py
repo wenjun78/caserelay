@@ -1,8 +1,8 @@
-"""Editor review for a proposed knowledge note.
+"""Advisory review of a proposed knowledge note.
 
 Compares a draft note with an existing CaseRelay index and reports where it
 belongs, what it repeats, what it appears to contradict, which conditions are
-missing and the exact insertion to propose. Every cue is a word-level prompt
+missing and the exact edit to propose. Every cue is a prompt
 for a reviewer. Nothing here edits a wiki, approves a claim or decides which
 of two statements is right. Standard library only.
 """
@@ -14,6 +14,7 @@ import re
 import sys
 import unicodedata
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 
 import contacts as people
@@ -52,8 +53,6 @@ _ACTION = re.compile(
     r"clear|reset|rollback|roll back|redeploy|recalculate|resubmit)\b|刷新|重跑|重启|删除|重新导入|重置|回滚")
 _CONDITION = re.compile(
     r"(?i)\b(?:if|when|only|after|once|unless|provided|until|before|where)\b|如果|当|仅|之后|以后|除非|只有")
-_CHECKED = re.compile(
-    r"(?i)\b(?:verif\w+|confirm\w*|compare\w*|reproduc\w+|check(?:ed)? that|validated?)\b|验证|核对|确认|复现")
 _FILE_NAME = re.compile(r"(?i)\.(?:txt|md|sql|html?|csv|json|py|js|zip|pdf|docx?|xlsx?|eml|png|jpe?g|log)$")
 _VALUES = (
     ('time', re.compile(r"(?<![\d:.])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])")),
@@ -68,6 +67,139 @@ _UNIT = {'min': 'minute', 'mins': 'minute', 'minutes': 'minute', 'hr': 'hour', '
          'hours': 'hour', 'days': 'day', 'weeks': 'week', 'months': 'month', 'years': 'year',
          '分钟': 'minute', '小时': 'hour', '天': 'day', '周': 'week', '个月': 'month', '年': 'year'}
 _LIST_ITEM = re.compile(r"^(\s*)([-*•]|\d+[.)])\s+")
+
+# Market and environment are constraints, not evidence that two claims agree.
+# Do not assume that an unspecified scope, a region and a country are disjoint.
+_MARKET_NAMES = {
+    'malaysia': 'MY', 'singapore': 'SG', 'india': 'IN', 'china': 'CN',
+    'japan': 'JP', 'australia': 'AU', 'uk': 'GB', '日本': 'JP', '中国': 'CN',
+}
+_ENV_NAMES = {'production': 'prod', '生产环境': 'prod', '测试环境': 'test',
+              '开发环境': 'dev', '验收环境': 'uat'}
+_ENV_WORD = re.compile(r'(?i)(?<![a-z0-9])(?:production|prod|uat|sit|dev|staging)(?![a-z0-9])'
+                       r'|生产环境|测试环境|开发环境|验收环境')
+
+
+def _scope(text):
+    text = sim._KEY.sub(' ', unicodedata.normalize('NFKC', text))
+    text = sim._CHINESE.sub(lambda m: ' ' + sim._ZH[m[0]] + ' ', text)
+    markets = {_MARKET_NAMES.get(s.casefold(), s) for s in
+               sim._MARKET.findall(text) + people._SCOPE.findall(text)}
+    return {
+        'market': {m for m in markets if len(m) == 2 and m != 'NA'},
+        'organization': {m for m in markets if re.fullmatch('[A-Z]{2}[0-9]{2}', m)},
+        'system': {s.upper() for s in kb.SYS.findall(text)},
+        'environment': {_ENV_NAMES.get(s.casefold(), s.casefold()) for s in _ENV_WORD.findall(text)},
+    }
+
+
+def _context(text, defaults):
+    # Specific qualifiers on a claim take precedence over the enclosing topic.
+    local = _scope(text)
+    return {k: vals or defaults[k] for k, vals in local.items()}
+
+
+def _apart(mine, theirs):
+    return {k: dict(proposed=sorted(vals), existing=sorted(theirs[k]))
+            for k, vals in mine.items() if vals and theirs[k] and vals.isdisjoint(theirs[k])}
+
+
+def _source_scopes(cards):
+    contexts = defaultdict(list)
+    for card in cards:
+        if card['kind'] != 'query':
+            contexts[card['source']].extend([card['title'], card['system'], card['scope']])
+            if (_label(card) in LIMIT | SYMPTOM | VERIFY or card['kind'] == 'contact'
+                    or (card.get('origin') == 'Jira' and not card['line'])):
+                contexts[card['source']].append(card['summary'])
+    return {key: _scope(' '.join(lines)) for key, lines in contexts.items()}
+
+
+# These patterns describe a single operational risk. Other domains still get
+# the general checks for values, polarity, ownership and missing conditions.
+_PRICE_ACTION = re.compile(
+    r'(?i)\b(?:request|obtain|add|enter|apply|charge|bill|quote|raise|submit|create|seek|ask for)\w*\s+'
+    r'(?:(?:a|an|the|new|another|individual|extra|separate|standalone|component|additional|fresh|replacement)\s+){0,5}'
+    r'(?:price|cost|charge|fee|pricing)\b|'
+    r'\b(?:separate|standalone|additional|extra)\s+(?:price|cost|charge|fee)\s+'
+    r'(?:is (?:always )?(?:required|necessary|mandatory)|must be|should be)\b|'
+    r'\b(?:price|charge|bill)\b.{0,28}\bseparately\b|'
+    r'(?:申请|要求|另行|单独|另外|补录|补报|新增|收取|补填).{0,9}(?:报价|价格|定价|成本|补价|补录|收费|计费)|补价')
+_NO_CHARGE = re.compile(
+    r"(?i)\b(?:do not|don't|never|must not|should not|cannot|avoid)\s+(?:\w+\s+)?$|"
+    r'(?:不应|不要|无需|不得|禁止|不能|不必|避免)(?:再|额外)?$')
+_BUNDLED = re.compile(
+    r'(?i)\b(?:bundled?|rolled up|included|incorporated|consolidated|absorbed|covered)\b.{0,58}'
+    r'\b(?:parent|assembly|another part|kit|package|bom)\b|'
+    r'\b(?:parent|assembly|kit|package)\b.{0,40}\b(?:includes?|covers?|absorbs?|contains?)\b|'
+    r'(?:合并|包含|计入|并入|归入).{0,16}(?:上级|父件|父项|母件|套件)|(?:上级|父件|父项|套件).{0,12}(?:包含|计入|包括)')
+_LATE = re.compile(
+    r'(?i)\b(?:after|past|late|missed)\b.{0,36}\b(?:release|cutoff|cut-off|deadline)\b|'
+    r'错过.{0,10}(?:截止|发布|批次)|(?:导入|到达).{0,12}(?:晚于|超过).{0,12}(?:截止|发布)')
+_EXCLUDE_BUNDLE = re.compile(
+    r'(?i)\b(?:exclud\w*|rul\w* out|without|not|no|neither|isn.t|doesn.t)\b.{0,24}'
+    r'\b(?:bundl\w*|includ\w*|cover\w*|roll\w* up|consolidat\w*|parent cost|parent pricing)\b|'
+    r'\bunless\b.{0,36}\b(?:bundl\w*|includ\w*)\b|'
+    r'(?:排除|未|没有|不|并非).{0,12}(?:合并|并入|计入|包含|打包|捆绑|上级成本)')
+_CONFIRM_RELEASE = re.compile(
+    r'(?i)\b(?:confirm\w*|verif\w*|reconcil\w*)\b.{0,38}\b(?:release\w*|publication|delivery|published)\b|'
+    r'\b(?:release|delivery)\b.{0,26}\b(?:confirmed|verified|complete[ds]?|includes?|published|successful)\b|'
+    r'(?:已|确认|核实|核对|验证).{0,12}(?:发布|下发|批次)|(?:发布|下发|批次).{0,10}(?:已完成|已包含|已确认)')
+_GUARDED = re.compile(
+    r'(?i)\b(?:only (?:after|if|once|when|where)|if|once|after|provided|unless)\b|'
+    r'仅在|只有|确认后|之后|以后|才(?:能|可|申请|补|单独)|方可')
+_BYPASS = re.compile(
+    r'(?i)\bor\b|\b(?:regardless|even (?:when|if)|without (?:confirm|verif|exclud)|in spite of|despite)\w*|'
+    r'\b(?:not|cannot|never|no need to)\s+(?:exclud\w*|rul\w* out|confirm\w*|verif\w*)\b|'
+    r'\b(?:no|failed|missed|unsuccessful|incomplete)\s+release\b|\brelease\s+(?:failed|missed|is not)\b|'
+    r'无需核实|无论|即使|不管|哪怕|不必确认|未排除|未确认|未核实|未发布|发布失败|或')
+
+
+def _pricing_action(claim):
+    if claim['label'] in SYMPTOM | CAUSE | VERIFY | {'contact'}:
+        return False
+    return any(not _NO_CHARGE.search(claim['text'][:m.start()])
+               for m in _PRICE_ACTION.finditer(claim['text']))
+
+
+def _counterexamples(note, cards, scope, contexts):
+    """Challenge a general rule with documented exceptions, never an assumed cause.
+
+    A verification elsewhere in a note does not constrain an unconditional
+    instruction. The qualification must travel with the actionable sentence.
+    """
+    actions = [c for c in note['claims'] if _pricing_action(c)]
+    if not actions:
+        return [], []
+    examples = [
+        (_BUNDLED, _EXCLUDE_BUNDLE, 'parent mapping',
+         'Confirm that the parent does not already include the cost. A separate charge could count it twice.'),
+        (_LATE, _CONFIRM_RELEASE, 'release inclusion',
+         'First confirm that the component was in the completed release. A late import may explain the gap.'),
+    ]
+    # Prefer an explicit finding with a line number over a whole Jira issue.
+    evidence_cards = [c for c in cards if _label(c) in CAUSE]
+    evidence_cards.extend(c for c in cards if c.get('origin') == 'Jira' and not c['line'])
+    failed, satisfied = [], []
+    for claim in actions:
+        text = claim['text']
+        local = _context(text, scope)
+        guarded = _GUARDED.search(text) and not _BYPASS.search(text)
+        for evidence, condition, check, why in examples:
+            for card in evidence_cards:
+                summary = card['summary']
+                if not evidence.search(summary) or negated(summary):
+                    continue
+                if not re.search(r'(?i)\b(?:cost|price|quote|component|pricing)\b|成本|价格|报价|组件',
+                                 card['title'] + ' ' + summary):
+                    continue
+                if _apart(local, _context(summary, contexts[card['source']])):
+                    continue
+                item = dict(line=claim['line'], claim=text, check=check, existing=ref(card),
+                            existing_text=summary, why=why)
+                (satisfied if guarded and condition.search(text) else failed).append(item)
+                break
+    return failed, satisfied
 
 
 def stem(word):
@@ -175,6 +307,8 @@ def tier(a, b):
 
 def disagreement(new, old, new_label='', old_label=''):
     """Return word-level reasons two comparable statements may conflict."""
+    if _apart(_scope(new), _scope(old)):
+        return []
     a, b = terms(new), terms(old)
     level, _ = tier(set(a), set(b))
     if level not in ('same', 'close'):
@@ -235,6 +369,8 @@ def read_note(text, name=''):
         title = kb.scrub(lines[0][6:], 110)
     if len(lines) > 1 and re.fullmatch(r'Date:\s*\d{4}-\d{2}-\d{2}', lines[1].strip()):
         day = lines[1].split(':', 1)[1].strip()
+    elif len(dates := set(re.findall(r'(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)', text))) == 1:
+        day = dates.pop()
     owners = {p['line']: p for p in people.contacts(text)}
     claims, withheld, tables = [], 0, []
     for number, raw in enumerate(lines, 1):
@@ -254,13 +390,19 @@ def read_note(text, name=''):
         field = kb.ATTR.fullmatch(line)
         label = field[1].lower() if field else ''
         for sentence in _sentences(field[2] if field else line):
-            if len(words(sentence)) >= 2:
-                sentence = kb.scrub(sentence, 420)
+            if len(sentence) > 360:
+                # Never turn a truncated condition into a proposed instruction.
+                withheld += 1
+                break
+            if (len(words(sentence)) >= 2 or _ACTION.search(sentence)
+                    or (label in LIMIT and any(_scope(sentence).values()))):
+                sentence = kb.scrub(sentence)
                 claims.append(dict(line=number, label=label, text=sentence,
                                    write=(field[1].strip() + ': ' if field else '') + sentence))
     tickets = kb.uniq(t.upper() for t in kb.CASE.findall(name + ' ' + text))
     return dict(title=title, date=day, claims=claims, withheld=withheld, tables=kb.uniq(tables),
-                owners=list(owners.values()), tickets=tickets, text=text)
+                owners=list(owners.values()), tickets=tickets, text=text,
+                identity={t.upper() for t in kb.CASE.findall(name)})
 
 
 def _statements(cards):
@@ -292,7 +434,7 @@ def _rank(cards, note_terms, limit):
         shared = found & set(note_terms)
         if len(shared) < 2 and not any(weight(t) >= 4 for t in shared):
             continue
-        score = sum(weight(t) * math.log(1 + (total + 1) / (1 + frequency[t])) for t in shared)
+        score = sum(weight(t) * math.log(1 + (total + 1) / (1 + frequency[t])) for t in sorted(shared))
         ranked.append((score, card['date'], card['id'], card,
                        [note_terms[t] for t in sorted(shared, key=lambda t: (-weight(t), t))[:8]]))
     ranked.sort(key=lambda row: row[:3], reverse=True)
@@ -315,12 +457,15 @@ def _owners(note, cards):
             beside[mine['line']] = same_slot[0]['summary']
         if mine['basis'] == 'former':
             withdrawals.extend(
-                dict(line=mine['line'], claim=claim, existing=ref(c)) for c in same_slot
-                if c.get('name', '').casefold() == who and c.get('basis') != 'former')
+                dict(line=mine['line'], claim=claim, existing=ref(c), existing_text=c['summary'], name=c['name'])
+                for c in same_slot if c.get('name', '').casefold() == who and c.get('basis') == 'explicit')
+            repeats.extend(dict(line=mine['line'], claim=claim, match='same withdrawal', existing=ref(c))
+                           for c in same_slot if c.get('name', '').casefold() == who and c.get('basis') == 'former')
             continue
         for card in same_slot:
             current = card.get('basis') == 'explicit' and not card.get('warning', '').startswith('Historical role')
-            if card.get('name', '').casefold() == who:
+            if card.get('name', '').casefold() == who and (
+                    current or mine['basis'] == card.get('basis') != 'explicit'):
                 repeats.append(dict(line=mine['line'], claim=claim, match='same assignment', existing=ref(card)))
             elif current and mine['basis'] == 'explicit' and slot + (card.get('name', '').casefold(),) not in leaving:
                 conflicts.append(dict(
@@ -358,7 +503,7 @@ def _other_causes(note, cards, settled):
             found.append(dict(line=mine['line'], claim=mine['text'], existing_cause=best['summary'],
                               existing=ref(best), existing_check=checks[0]['summary'] if checks else '',
                               check=ref(checks[0]) if checks else None,
-                              same_ticket=bool(set(note['tickets']) & set(best['tickets']))))
+                              same_ticket=bool(note['identity'] & set(best['tickets']))))
     return found
 
 
@@ -367,7 +512,7 @@ def _missing(note, related, cards, competing):
     labels = {c['label'] for c in note['claims']}
     claims = ' '.join(c['text'] for c in note['claims'])
     has_cause = bool(labels & CAUSE) or any(rx.search(claims) for key, rx in kb.CUES if key == 'finding')
-    has_fix = bool(labels & FIX) or bool(_ACTION.search(claims))
+    has_fix = bool(labels & FIX) or bool(_ACTION.search(claims)) or any(_pricing_action(c) for c in note['claims'])
     gaps = []
 
     def gap(what, why, see=None):
@@ -376,12 +521,15 @@ def _missing(note, related, cards, competing):
     top = related[0][2] if related else 0
     sources = {card['source'] for card, _, score in related if score >= top * 0.5}
     near = [card for card in cards if card['source'] in sources]
-    if (has_cause or has_fix) and not (labels & VERIFY or _CHECKED.search(claims)):
+    verified = any(c['label'] in VERIFY and not re.search(
+        r'(?i)\b(?:TBD|pending|unknown|unspecified|unverified)\b|待确认|待验证|尚未验证', c['text'])
+                   for c in note['claims'])
+    if (has_cause or has_fix) and not verified:
         checks = [c for c in near if c['kind'] == 'note' and _label(c) in VERIFY]
         gap('verification', 'The note states a cause or a fix and no way to confirm it.'
             + (f' Existing check on this topic: "{checks[0]["summary"]}"' if checks else ''),
             ref(checks[0]) if checks else None)
-    for item in ([] if labels & VERIFY else competing):
+    for item in ([] if verified else competing):
         gap('distinguishing check',
             f'An earlier case with a similar symptom records a different cause: "{item["existing_cause"]}" '
             'State the observation that tells the two apart.', item['check'] or item['existing'])
@@ -398,14 +546,19 @@ def _missing(note, related, cards, competing):
         gap('symptom', 'Say what the user sees, so that the next reader can recognise the case.')
     if not note['tickets']:
         gap('source', 'No ticket key or source reference. Cite where this was observed.')
-    if not (note['date'] or re.search(r'\b\d{4}-\d{2}-\d{2}\b', text)):
-        gap('date', 'No date. Rules and owners change, so record when this was observed.')
+    try:
+        date.fromisoformat(note['date'])
+    except ValueError:
+        gap('date', 'Provide one valid observation date in YYYY-MM-DD format. Rules and owners change over time.')
     for claim in note['claims']:
-        if (claim['label'] not in SYMPTOM | {'contact'} and _ACTION.search(claim['text'])
-                and not _CONDITION.search(claim['text']) and not labels & VERIFY):
+        if (claim['label'] not in SYMPTOM | CAUSE | VERIFY | {'contact'}
+                and (_ACTION.search(claim['text']) or _pricing_action(claim)
+                     or (claim['label'] in FIX and not negated(claim['text'])))
+                and not (_CONDITION.search(claim['text']) or _GUARDED.search(claim['text']))):
             gap('precondition', f'Line {claim["line"]} gives an action with no condition for when it applies.')
             break
-    limits = [c for c in near if c['kind'] == 'note' and _label(c) in LIMIT]
+    limits = [c for c in near if c['kind'] == 'note' and _label(c) in LIMIT - {'scope', '范围'}
+              and _squash(c['summary']) not in _squash(claims)]
     for card in limits[:3]:
         gap('exception', f'An existing limit may apply: "{card["summary"]}"', ref(card))
     return gaps
@@ -426,8 +579,28 @@ def _place(note, related, system):
                 why='The closest existing records are filed here.')
 
 
-def _patch(page, name, place, items):
-    """Unified diff that inserts the accepted lines. The page itself is never written.
+def _retire(page, withdrawals, gaps):
+    """Only remove an exact owner claim, never an incidental mention or guessed line."""
+    remove = set()
+    for previous in withdrawals:
+        target = _squash(previous['existing_text'])
+        for n, line in enumerate(page.splitlines()):
+            if previous['name'].casefold() not in line.casefold():
+                continue
+            cleaned = _LIST_ITEM.sub('', line.strip())
+            cleaned = re.sub(r'\s+\[[^\[\]]*\d{4}-\d{2}-\d{2}\]$', '', cleaned)
+            if _squash(cleaned) == target and not kb.SKIP.search(line):
+                remove.add(n)
+            elif not re.search(r'(?i)\b(?:no longer|formerly|previously)\b|不再|曾经', cleaned):
+                gaps.append(dict(what='owner wording', why=(
+                    f'Check page line {n + 1}. Its text differs from the previous assignment. '
+                    'Review its scope and mark any obsolete wording as historical.'),
+                    see=previous['existing']))
+    return remove
+
+
+def _patch(page, name, place, items, retire=()):
+    """Unified diff for review. The page itself is never written.
 
     Each line goes after the statement it is closest to, at the end of that list.
     Lines with no statement of their own follow the note's anchor, then the
@@ -448,20 +621,25 @@ def _patch(page, name, place, items):
         for n, text in enumerate(old):
             if text.lstrip().startswith('#'):
                 jaccard, _, shared = overlap(topic, words(text))
-                heads.append((len(shared), jaccard, -n))
-        shared, jaccard, position = max(heads, default=(0, 0, 0))
-        if shared >= 2 or jaccard >= 0.5:
+                depth = len(text.lstrip()) - len(text.lstrip().lstrip('#'))
+                if len(shared) >= 2 or jaccard >= 0.5:
+                    # A document title can overlap more than a specific subsection.
+                    # Prefer a relevant subsection, never the end of another section.
+                    heads.append((depth > 1, len(shared), jaccard, -n))
+        if heads:
+            _, _, _, position = max(heads)
             start = -position
             depth = len(old[start].lstrip()) - len(old[start].lstrip().lstrip('#'))
             stop = len(old)
             for n in range(start + 1, len(old)):
                 line = old[n].lstrip()
-                if line.startswith('#') and len(line) - len(line.lstrip('#')) <= depth:
+                if line.startswith('#'):
                     stop = n
                     break
             while stop - 1 > start and not old[stop - 1].strip():
                 stop -= 1
-            default, basis = stop - 1, 'section heading'
+            if depth > 1 or stop == len(old):
+                default, basis = stop - 1, 'section heading'
     placed, tail = defaultdict(list), []
     for text, own in items:
         target = statement(own) if own else None
@@ -480,7 +658,8 @@ def _patch(page, name, place, items):
         placed[target].append(prefix + text)
     new = []
     for n, line in enumerate(old):
-        new.append(line)
+        if n not in retire:
+            new.append(line)
         new.extend(placed.get(n, []))
     if tail:
         head = place['section'].rpartition(' / ')[2]
@@ -491,6 +670,7 @@ def _patch(page, name, place, items):
             line, withheld = ' [line withheld]', withheld + 1
         diff.append(line)
     return dict(page=name, after_lines=sorted(n + 1 for n in placed), new_heading=bool(tail),
+                retire_lines=sorted(n + 1 for n in retire),
                 basis=basis if default is not None else 'end of page', withheld_context=withheld,
                 diff='\n'.join(diff))
 
@@ -503,10 +683,22 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
     if len(note['claims']) > MAX_CLAIMS:
         raise ValueError(f'The note has more than {MAX_CLAIMS} statements. Split it by topic and review each part.')
     note_terms = terms(' '.join([note['title']] + [c['text'] for c in note['claims']]))
-    related = _rank(cards, note_terms, max(limit, 8))
-    existing = [(card, label, piece, words(piece)) for card, label, piece in _statements(cards)]
-    whole = {_squash(card['summary']): card for card in cards if card['kind'] != 'query'}
+    scope = _scope(' '.join([note['title']] + [c['text'] for c in note['claims']
+                                                if c['label'] in {'scope', '范围'}]))
+    # A single market or system in the body can scope an otherwise generic title.
+    body = _scope(' '.join(c['text'] for c in note['claims']))
+    for dimension, vals in body.items():
+        if not scope[dimension] and len(vals) == 1:
+            scope[dimension] = vals
+    sources = _source_scopes(cards)
+    existing = [(card, label, piece, words(piece), _context(piece, sources[card['source']]))
+                for card, label, piece in _statements(cards)]
+    comparable = [c for c in cards if c['kind'] != 'query'
+                  and not _apart(scope, _context(c['summary'], sources[c['source']]))]
+    related = _rank(comparable, note_terms, max(limit, 8))
     repeats, conflicts, fresh, on_record = [], [], [], []
+    different_scope = []
+    counterexamples, safeguards = _counterexamples(note, cards, scope, sources)
     owner_repeats, owner_conflicts, withdrawals, beside = _owners(note, cards)
     settled = {r['line'] for r in owner_repeats} | {c['line'] for c in owner_conflicts}
     for claim in note['claims']:
@@ -515,19 +707,31 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
                 fresh.append(claim)
             continue
         key = _squash(claim['text'])
-        exact = whole.get(key) or next((card for card, _, piece, _ in existing if _squash(piece) == key), None)
+        exact = None
+        context = _context(claim['text'], scope)
         mine = words(claim['text'])
         clashes, twin, nearest = [], None, None
-        for card, label, piece, theirs in existing:
+        for card, label, piece, theirs, other_context in existing:
             if label == 'contact':
                 continue
             level, score = tier(mine, theirs)
-            if not level:
+            if not level and key != _squash(piece):
+                continue
+            apart = _apart(context, other_context)
+            if apart:
+                if level in ('same', 'close') and len(different_scope) < 20:
+                    different_scope.append(dict(line=claim['line'], claim=claim['text'], dimensions=apart,
+                                                existing=ref(card), existing_text=piece))
+                continue
+            if key == _squash(piece):
+                exact = exact or card
                 continue
             reasons = disagreement(claim['text'], piece, claim['label'], label) if level != 'related' else []
             if reasons:
                 clashes.append((score, card['id'], card, piece, reasons))
-            elif level == 'same' and (twin is None or score > twin[0]):
+            elif (level == 'same' and (twin is None or score > twin[0])
+                  and not (_pricing_action(claim) or claim['label'] in FIX or label in FIX)
+                  and bool(_CONDITION.search(claim['text'])) == bool(_CONDITION.search(piece))):
                 twin = (score, card, piece)
             if nearest is None or score > nearest[0]:
                 nearest = (score, card)
@@ -549,14 +753,19 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
     repeats.extend(owner_repeats)
     conflicts.extend(owner_conflicts)
     competing = []
-    for item in _other_causes(note, cards, {(r['line'], r['claim']) for r in repeats}):
+    for item in _other_causes(note, comparable, {(r['line'], r['claim']) for r in repeats}):
         if not item.pop('same_ticket'):
             competing.append(item)
         elif not any(c['line'] == item['line'] for c in conflicts):
             conflicts.append(dict(line=item['line'], claim=item['claim'], type='different cause on the same ticket',
                                   detail='this ticket already records another cause',
                                   existing_text=item['existing_cause'], existing=item['existing']))
-    held = {c['line'] for c in conflicts}
+    held = {c['line'] for c in conflicts + counterexamples}
+    gaps = _missing(note, related, comparable, competing)
+    if note['withheld']:
+        gaps.append(dict(what='withheld text', why='Remove sensitive text or shorten long claims before review.', see=None))
+    if page is not None:
+        retire = _retire(page, withdrawals, gaps)
     systems = kb.uniq(s.upper() for s in kb.SYS.findall(note['title'] + ' ' + text))
     place = _place(note, related, systems[0] if len(systems) == 1 else '')
     known = {t for card in cards for t in card['tables']}
@@ -564,22 +773,29 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
     items = list(dict.fromkeys((c['write'] + (f' [{cite}]' if cite else ''), beside.get(c['line']))
                                for c in fresh if c['line'] not in held))
     insert = [text for text, _ in items]
-    if conflicts:
+    if conflicts or counterexamples or (on_record and insert):
         verdict = 'hold'
+    elif note['withheld']:
+        verdict = 'revise'
     elif not insert:
         verdict = 'duplicate'
+    elif gaps:
+        verdict = 'revise'
     else:
         verdict = 'add' if place['new_section'] else 'merge'
-    edit = dict(action={'hold': 'resolve the contradictions first', 'duplicate': 'no edit needed',
-                        'add': 'add a new section', 'merge': 'insert into the existing section'}[verdict],
+    if verdict not in ('add', 'merge'):
+        insert = []
+    edit = dict(action={'hold': 'resolve the conflicting evidence first', 'duplicate': 'no edit needed',
+                        'revise': 'supply the missing conditions and resubmit',
+                        'add': 'propose a new section', 'merge': 'propose an edit to the existing section'}[verdict],
                 section=place['section'], after=place['anchor'], insert=insert,
                 drop_lines=sorted({r['line'] for r in repeats}), hold_lines=sorted(held))
     if page is not None and insert:
-        edit['patch'] = _patch(page, page_name or 'page.md', place, items)
+        edit['patch'] = _patch(page, page_name or 'page.md', place, items, retire)
     place.pop('anchor_text', None)
-    gaps = _missing(note, related, cards, competing)
     return dict(
         verdict=verdict,
+        counterexamples=counterexamples, safeguards=safeguards, scope_differences=different_scope,
         counts=dict(duplicates=len(repeats), contradictions=len(conflicts), other_causes=len(competing),
                     missing=len(gaps), new=len(fresh), on_record_conflicts=len(on_record)),
         placement=place, duplicates=repeats, contradictions=conflicts, on_record_conflicts=on_record,
@@ -590,7 +806,7 @@ def review(cards, text, name='', page=None, page_name='', limit=5):
                     new=[t for t in note['tables'] if t not in known]),
         related=[dict(ref(card), shared=shared, score=score) for card, shared, score in related[:limit]],
         edit=edit, withheld_lines=note['withheld'],
-        note='Word-level cues for a reviewer. Confirm each one against its source before changing the page.')
+        note='Review cues only. No automatic approval. A human must check the sources and approve the exact edit.')
 
 
 def _read(path, limit=kb.MAX):

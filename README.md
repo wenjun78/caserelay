@@ -1,75 +1,58 @@
-# CaseRelay · 工单接力
+# CaseRelay 工单接力
 
-**Before a note joins the knowledge base: where does it belong, what does it repeat, what does it contradict, and what is it missing?**
+**Would you publish this rule?**
 
-CaseRelay is an Agent Skill that reviews a draft note against the incident knowledge already on record and drafts the exact edit. It keeps a daily change log and traces every record to its source line. With its read-only Jira worker it also compares open issues with earlier cases, shows where the evidence differs, and revises the ranking when a ticket changes. The searchable dashboard stays on a private computer or internal server.
+> Always request a separate price when a component cost is blank.
 
-[Download the Skill ZIP](https://github.com/wenjun78/caserelay/raw/refs/heads/main/dist/caserelay.zip) · [Download the offline demo](https://github.com/wenjun78/caserelay/raw/refs/heads/main/references/CaseRelay_Demo.html) · [Set up Jira](references/setup.md)
+One quote missed the release cutoff. Another already included the cost in its parent assembly. The same instruction could waste an escalation in the first case and count a cost twice in the second.
 
-![A fictional issue changes its leading match from a late release to a component mapping case after new Jira evidence arrives.](assets/overview.png)
+CaseRelay checks draft guidance against earlier incidents, shows the counterexamples and prepares an exact edit. A human reviews the wording and the sources. Approval alone leaves the page untouched. Applying the approved edit creates a new version of a private local page.
 
-## Try the editor in one minute
+[Review edition ZIP](dist/caserelay-review.zip) · [Offline English and Chinese demo](references/review-demo.html) · [Human review guide](references/review.md) · [Full toolkit ZIP](dist/caserelay.zip)
 
-All records are fictional. Python 3.10 or newer is enough.
+![A proposed blanket pricing rule is held against two fictional incidents.](assets/review.png)
+
+## Try the decision
+
+Download `review-demo.html` and open it locally. Check the two cited sources. Request changes or approve the conditional rewrite. Compare the wiki before and after the separate application step. The browser demonstration uses preset examples. Reloading clears its decisions.
+
+For the real editor, Python 3.10+ with SQLite is sufficient. Run from the repository or either extracted package.
 
 ```sh
-python3 scripts/knowledge.py build references/knowledge-sample day1.html
-python3 scripts/editor.py day1.html references/proposal-example.txt --wiki references/wiki-example.md
-python3 scripts/editor.py day1.html references/knowledge-update/OPS-125-cost.txt --wiki references/wiki-example.md
-python3 scripts/knowledge.py build references/knowledge-update day2.html --extend day1.html
-python3 scripts/knowledge.py changes day2.html
-python3 scripts/knowledge.py source day2.html "OPS-104-cost.txt:5" --root references/knowledge-sample
+python3 scripts/editor.py references/knowledge-demo.html references/draft-broad.txt --wiki references/wiki-example.md
+python3 scripts/editor.py references/knowledge-demo.html references/draft-scoped.txt --wiki references/wiki-example.md
 ```
 
-1. **A draft is held.** It repeats two statements, says "before" where the record says "after", names a different owner and gives no check and no ticket. Each finding cites the source, line and date it was compared with.
-2. **The corrected note is accepted.** The patch puts the case lines in the incident list and the owner lines under Contacts. Nothing is written to the page.
-3. **The change log records the day.** Five records added and one changed: the earlier owner is now marked as withdrawn.
-4. **Any record traces to its line.** The lookup returns the citation and the original lines, and says whether the stored wording is still there.
+The first review should cite OPS-104 line 5 and OPS-125 line 6 and hold the draft. The second review should propose inserting a conditional rule. Neither command writes a page. [Stage a proposal, make a decision and inspect the full version history](references/review.md#work-through-one-real-local-approval).
 
-The cues compare wording. A reviewer confirms each one before the page changes. See [the guide](references/knowledge.md) for what each finding means.
+## What can change?
 
-## Try the two-minute investigation
-
-Open the downloaded **CaseRelay_Demo.html** in a browser. The demonstration uses fictional records and requires no account.
-
-1. **History** shows two missing-cost incidents with different causes. One import missed a release. Another component was already bundled with its parent.
-2. **New ticket** opens OPS-143. The timing points to a missed release. What would rule that out?
-3. **Ticket update** confirms that the component was in the release. The mapping case moves to the top. Open either comparison to check the reported finding and the evidence behind it.
-
-The ranking is a shortlist for investigation. A responder still needs to confirm the cause.
-
-## Choose a workflow
-
-| Goal | Where to start |
+| Action | Effect |
 | --- | --- |
-| Use the Agent Skill | Import [caserelay.zip](dist/caserelay.zip) into a compatible host. The ZIP has [SKILL.md](SKILL.md) at its root. |
-| Update a private dashboard | Configure [Jira Cloud or Data Center](references/setup.md). Run the worker locally or under an approved supervisor. |
-| Review a knowledge contribution | Run [the editor](references/knowledge.md#review-a-note-before-it-is-added) on a draft note for placement, duplicates, contradictions, missing conditions and a proposed patch. |
-| See what changed, and where it came from | Read the [daily change log](references/knowledge.md#daily-change-log) and [trace a record to its source line](references/knowledge.md#trace-a-record-to-its-source). |
-| Practice incident diagnosis | Open [FireDrill X](references/demo.html) or run a scored exercise with the Skill. |
-| Find missing activity | Use [Silence Radar](references/radar.md) to inspect a daily export, including explicit zeros and unknown gaps. |
-| Explain a field | Use the optional [bilingual label helper](scripts/label-helper/usage.md) on an approved tab. |
+| Read an incident or refresh an index | New evidence enters a separate searchable collection. |
+| Submit a draft | The reviewer sees gaps, sources, scope differences and an edit if ready. The page stays unchanged. |
+| Return or reject | The proposal cannot be applied. A revision needs its own decision. |
+| Approve | A named local reviewer confirms the exact diff and records a reason. The page stays unchanged. |
+| Apply | A second explicit confirmation creates a local page version. Changed inputs or a competing edit invalidate approval. |
+| Check history | Read daily evidence changes separately from decisions, reasons and the exact applied diff. |
 
-## Run locally
+The editor combines bilingual vocabulary, scope and value checks, and specific tests for late releases and bundled cost. It can miss paraphrases, incomplete sources and unfamiliar policy exceptions. A reviewer must confirm the evidence. Source verification compares the complete wording on the cited line. It cannot determine whether a policy is still in force.
 
-Python 3.10 or newer with the standard library is sufficient. On Windows, use `py -3` in place of `python3`.
+## Choose a package
+
+- **Review edition** focuses on one job, reviewing a proposed change. It includes the offline exercise, local review register, sample evidence and tests. It needs no token, background service, network access or browser extension.
+- **Full toolkit** adds a [read-only Jira worker](references/setup.md) for Jira Cloud or Data Center, [case matching and reviewed SQL](references/knowledge.md), [incident practice](references/demo.html), [Silence Radar](references/radar.md) and an optional [field helper](scripts/label-helper/usage.md). [Replay a ranking change](references/CaseRelay_Demo.html) using fictional cases. A running worker and approved configuration are required for live reads. Sync never approves guidance.
+
+With the full toolkit, an authorized reviewer can search incident notes for contacts, pricing roles or table references. A referral alone does not establish current responsibility. Historical SQL is for inspection only. The tools never execute it or modify Jira or Confluence.
+
+## Local operation and testing
+
+Keep real evidence, credentials, generated pages and decision registers outside the repository. HTML indexes contain readable excerpts. The SQLite register retains approved versions and local review history. Restrict access and follow the same retention requirements as the underlying page. For independent oversight, keep the register under a separate human account and give the agent only redacted evidence and a draft folder. The tool cannot protect against someone with direct database write access.
 
 ```sh
-python3 scripts/caserelay.py demo --output replay.html
 python3 scripts/run_tests.py
 python3 scripts/selftest.py
+python3 tools/package.py
 ```
 
-For live use, follow the [setup guide](references/setup.md) before running the worker. The default interval is 15 minutes. An uploaded Skill by itself does not start a background service.
-
-## How the comparison works
-
-CaseRelay normalizes English and Chinese terms, gives extra weight to technical identifiers and mechanisms, and looks for at least two substantive shared clues. It excludes the same ticket, weak matches and records without a reliable earlier date. The dashboard shows up to three candidates, matching terms and differences in environment, system or market. The [ranking code](scripts/similarity.py) runs locally.
-
-## Data boundaries
-
-Jira is the only connected data source. Project allowlists and a rolling lookback limit live reads. Comments are optional and disabled by default. The worker never posts, changes a ticket or runs SQL. No external model service is required.
-
-The change log names only records that still exist. A removed record is counted, and its wording is dropped from every earlier day.
-
-The private dashboard contains readable excerpts. Keep profiles, exports, credentials, generated knowledge and real examples outside the repository. The distribution is built from an explicit list of files with `python3 tools/package.py`. The test suite uses fictional data and simulated API responses. Validate the connection and matching quality in the target environment before operational use.
+Run the first command in either package, the second with the full toolkit and the third in a repository checkout. Tests use fictional inputs and simulated Jira responses. Validate any live deployment in its intended environment.

@@ -2,6 +2,10 @@
 
 Use the [local worker](setup.md) for automatic Jira reads. This guide covers an optional, separate reference index built from selected ticket notes, runbooks and SQL templates. The index is searchable HTML. Its records remain in that file until replaced. No model training, direct wiki editing or business database access occurs.
 
+## Human review comes first
+
+An index is supporting evidence. Only the [human review workflow](review.md) changes local approved guidance. Refreshing an index, receiving a ticket, running the editor or approving an edit does not apply that edit. After a separate human confirmation, the new version can be read from the register. No live page changes.
+
 ## Try the fictional records
 
 Open [knowledge-demo.html](knowledge-demo.html) offline, or run these commands from the extracted project folder with Python 3.10 or later. On Windows, substitute `py -3` for `python3`.
@@ -27,7 +31,7 @@ python3 scripts/editor.py day1.html references/proposal-example.txt --wiki refer
 python3 scripts/editor.py day1.html references/knowledge-update/OPS-125-cost.txt --wiki references/wiki-example.md
 ```
 
-The first draft is held. It repeats two statements, says "before" where the record says "after", names a different owner without withdrawing the current one, and gives no check and no ticket. The second draft fixes those points. It is accepted with a patch that puts the case lines in the incident list and the owner lines under Contacts.
+The first draft is held. It repeats two statements, says "before" where the record says "after", names a different owner without withdrawing the current one, and gives no check and no ticket. The second draft fixes those points. It produces a proposed patch for the incident list and Contacts section, subject to human review.
 
 | Finding | What the cue compares |
 | --- | --- |
@@ -37,10 +41,10 @@ The first draft is held. It repeats two statements, says "before" where the reco
 | Opposite statement | One statement is negated and the other is not. "Not found" counts as a state, not a negation. |
 | Different owner | An explicit assignment that differs from a current explicit assignment. A draft that also withdraws the earlier name is a handover. |
 | Other cause | An earlier case with a similar symptom and another recorded cause. On the same ticket this is a contradiction. |
-| Conflict on record | The draft repeats one record while another record disagrees with it. The draft is not held. The index already disagrees with itself, so name both records. |
+| Conflict on record | The draft repeats one record while another record disagrees with it. Name both records. Reconcile them before adding any new guidance. |
 | Missing | No verification, market, system, symptom, source, date or precondition, or an existing exception that may apply. |
 
-A cue is not a verdict. Paraphrases, implied conditions and tables of values need a reader. Confirm each finding against its source, then decide. Pass the draft as a file, or as `-` to read standard input. Never put note text on a command line.
+Tickets in distinct declared scopes can coexist. The editor checks whether a proposed charge ignores evidence of bundled costs or late releases. A reviewer resolves all alerts. Paraphrases, implied conditions and tables of values need a reader. Confirm each finding against its source, then decide. Pass the draft as a file, or as `-` to read standard input. Never put note text on a command line.
 
 ## Daily change log
 
@@ -70,13 +74,13 @@ The reference can be a record ID, a source and line, a citation copied from the 
 
 | Status | Meaning |
 | --- | --- |
-| verified | The stored wording is on that line of the original. |
+| verified | The complete normalized wording matches this exact source line. Recheck applicability. |
 | located | The line exists. SQL is stored as a template, so compare it with the statement. |
 | differs | The stored wording is not on that line. It may be a reviewer summary, or the source has changed. |
 | changed | The line no longer exists. Review the source and rebuild. |
 | unavailable | The original is not in the folder given. Files outside that folder are never read. |
 | not checked | No folder was given. |
-| in Jira | The record came from a Jira issue. Open the issue by its key. |
+| in Jira | Supply an approved HTTPS base with `--jira-base` to construct an issue link on request. This does not check live content. |
 
 ## Build a private reference index
 

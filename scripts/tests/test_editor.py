@@ -93,7 +93,9 @@ class Review(unittest.TestCase):
         self.assertEqual(r['contradictions'][0]['existing']['source'], 'OPS-104-cost.txt')
         self.assertEqual(r['contradictions'][0]['existing']['line'], 5)
         self.assertEqual([m['what'] for m in r['missing']], ['verification', 'distinguishing check', 'source'])
-        self.assertEqual(r['edit']['insert'], ['Workaround: Refresh the quote after the next release. [2025-06-12]'])
+        self.assertEqual(r['edit']['insert'], [])
+        self.assertNotIn('patch', r['edit'])
+        self.assertEqual(r['new'][0]['claim'], 'Refresh the quote after the next release.')
         self.assertEqual((r['edit']['drop_lines'], r['edit']['hold_lines']), ([4, 5], [3, 6]))
         self.assertEqual(r['counts'], dict(duplicates=2, contradictions=2, other_causes=1, missing=3, new=1,
                                            on_record_conflicts=0))
@@ -113,13 +115,13 @@ class Review(unittest.TestCase):
         self.assertLess(next(i for i, line in enumerate(diff) if 'bundled with its parent' in line), contacts)
         self.assertGreater(next(i for i, line in enumerate(diff) if 'Katy Lee' in line), contacts)
 
-    def test_patch_only_inserts(self):
+    def test_patch_retires_only_the_exact_previous_owner(self):
         note = kb.REF / 'knowledge-update' / 'OPS-125-cost.txt'
         diff = self.check(note.read_text(encoding='utf-8'), note.name, self.page)['edit']['patch']['diff'].splitlines()
         body = [line for line in diff if not line.startswith(('---', '+++', '@@'))]
-        self.assertFalse([line for line in body if line.startswith('-')])
+        self.assertEqual([line for line in body if line.startswith('-')], ['-- MY ERP cost owner: Mei Lin'])
         self.assertEqual(len([line for line in body if line.startswith('+')]), 5)
-        self.assertTrue(all(line.startswith(('+- ', ' ')) for line in body))
+        self.assertTrue(all(line.startswith(('+- ', '-- ', ' ')) for line in body))
         self.assertEqual(self.page, (kb.REF / 'wiki-example.md').read_text(encoding='utf-8'))
 
     def test_duplicate_note(self):
@@ -143,7 +145,8 @@ class Review(unittest.TestCase):
 
     def test_missing_conditions(self):
         r = self.check('The component cost is missing after import. Refresh the quote.')
-        self.assertEqual(r['verdict'], 'merge')
+        self.assertEqual(r['verdict'], 'revise')
+        self.assertEqual(r['edit']['insert'], [])
         self.assertEqual({m['what'] for m in r['missing']},
                          {'verification', 'scope', 'system', 'source', 'date', 'precondition'})
         complete = ('Title: ERP component cost missing after import\nDate: 2025-06-18\n'
@@ -161,6 +164,137 @@ class Review(unittest.TestCase):
         self.assertEqual((r['verdict'], r['other_causes']), ('hold', []))
         other = self.check(text, 'OPS-131.txt')
         self.assertEqual((other['verdict'], len(other['other_causes']), other['contradictions']), ('merge', 1, []))
+
+    def test_owner_text_changed_needs_review(self):
+        note = kb.REF / 'knowledge-update' / 'OPS-125-cost.txt'
+        different = self.page.replace('MY ERP cost owner: Mei Lin', 'Mei Lin handles ERP cost for MY and SG.')
+        result = self.check(note.read_text(encoding='utf-8'), note.name, different)
+        self.assertEqual(result['verdict'], 'revise')
+        self.assertIn('owner wording', [g['what'] for g in result['missing']])
+        self.assertNotIn('patch', result['edit'])
+
+    def test_proposals_need_both_a_condition_and_a_check(self):
+        topic = ('Title: MY ERP component cost missing\nDate: 2025-06-18\n'
+                 'Resolution: Refresh the quote')
+        for suffix, missing in [
+            ('.\nVerification: Confirm the current import is in the release log.', 'precondition'),
+            (' only after the next release.', 'verification'),
+            (' only after the next release.\nVerification: Check pending.', 'verification'),
+        ]:
+            result = self.check(topic + suffix, 'OPS-178.txt', self.page)
+            self.assertEqual(result['verdict'], 'revise')
+            self.assertIn(missing, [g['what'] for g in result['missing']])
+            self.assertNotIn('patch', result['edit'])
+        minimal = self.check('Title: ERP MY component cost\nDate: 2025-02-30\nResolution: Refresh.',
+                             'OPS-180.txt', self.page)
+        self.assertEqual(minimal['verdict'], 'revise')
+        self.assertTrue({'date', 'verification', 'precondition'} <= {g['what'] for g in minimal['missing']})
+
+    def test_no_patch_for_truncated_condition(self):
+        text = ('Title: MY ERP cost report\nDate: 2025-06-18\n'
+                'Symptom: One component cost was blank.\n'
+                'Resolution: If ' + 'many things ' * 34 + 'are false do not refresh.')
+        result = self.check(text, 'OPS-178.txt', self.page)
+        self.assertEqual(result['verdict'], 'revise')
+        self.assertGreater(result['withheld_lines'], 0)
+        self.assertNotIn('patch', result['edit'])
+
+    def test_different_market_is_no_contradiction(self):
+        old = 'The MY ERP release cutoff is 09:00.'
+        cards = kb.from_source('OPS-101.txt', 'file', 'Root cause: ' + old)
+        for market, verdict in [('MY', 'hold'), ('Malaysia', 'hold'), ('SG', 'add'),
+                                ('Singapore', 'add'), ('新加坡', 'add')]:
+            with self.subTest(market=market):
+                statement = f'The {market} ERP release cutoff is 11:00.'
+                draft = ('Title: ERP release\nDate: 2025-06-19\nRoot cause: ' + statement +
+                         '\nVerification: Compare the release log with the recorded cutoff.')
+                result = editor.review(cards, draft, name='OPS-202.txt')
+                self.assertEqual(result['verdict'], verdict)
+                if verdict == 'add':
+                    self.assertEqual(editor.disagreement(statement, old), [])
+                    self.assertEqual(result['contradictions'], [])
+                    difference = result['scope_differences'][0]
+                    self.assertEqual(difference['dimensions']['market'], {'proposed': ['SG'], 'existing': ['MY']})
+                    self.assertEqual(difference['existing']['source'], 'OPS-101.txt')
+
+    def test_scope_applies_to_the_whole_note_and_individual_claims(self):
+        for prior, new, dimension in [('MY', 'SG', 'market'), ('ERP', 'PIM', 'system'),
+                                      ('UAT', 'production', 'environment'), ('FR20', 'FR21', 'organization')]:
+            with self.subTest(dimension=dimension):
+                cards = kb.from_source('OPS-501.txt', 'file', 'Scope: ' + prior +
+                                       '\nRoot cause: The morning release cutoff is 09:00.')
+                text = ('Title: Release cutoff\nDate: 2025-06-18\nScope: ' + new +
+                        '\nRoot cause: The morning release cutoff is 11:00.\n'
+                        'Verification: Verify the morning release schedule.')
+                result = editor.review(cards, text, 'OPS-502.txt')
+                self.assertEqual(result['contradictions'], [])
+                self.assertTrue(any(dimension in d['dimensions'] for d in result['scope_differences']))
+                self.assertIn(result['verdict'], ('add', 'merge'))
+
+    def test_referenced_ticket_is_not_the_draft_identity(self):
+        text = ('Title: MY ERP component cost missing after import\nDate: 2025-06-09\n'
+                'Symptom: An imported component was absent from the quote.\n'
+                'Root cause: The exchange rate table was not loaded for MY.\n'
+                'Verification: Compare the exchange rate and import times with OPS-104.\n')
+        result = self.check(text, 'OPS-204.txt')
+        self.assertEqual(result['verdict'], 'merge')
+        self.assertEqual(result['contradictions'], [])
+
+    def price_rule(self, sentence, cards=None):
+        if cards is None:
+            cards = kb.load_index(kb.REF / 'knowledge-demo.html')
+        note = ('Title: MY ERP component cost missing on a new quote\nDate: 2025-06-19\n'
+                'Scope: MY ERP quotes\nSymptom: One component cost was missing from a new quote.\n'
+                f'Resolution: {sentence}\n'
+                'Verification: Confirm release inclusion (OPS-104) and check the parent cost mapping (OPS-125).')
+        return editor.review(cards, note, 'draft.txt', self.page)
+
+    def test_one_change_rule_is_held_then_proposed(self):
+        for bad, good in [
+            ('Always request a separate price when a component cost is blank.',
+             'Request a separate price only after confirming the release and excluding bundled cost.'),
+            ('只要组件成本缺失，就必须单独补价。',
+             '仅在确认发布批次已包含该组件，并核实成本未计入上级部件后，才申请单独补价。'),
+        ]:
+            with self.subTest(bad=bad):
+                result = self.price_rule(bad)
+                self.assertEqual(result['verdict'], 'hold')
+                self.assertNotIn('patch', result['edit'])
+                self.assertEqual(result['edit']['hold_lines'], [5])
+                self.assertEqual({(d['existing']['source'], d['existing']['line']) for d in result['counterexamples']},
+                                 {('OPS-104-cost.txt', 5), ('OPS-125-cost.txt', 6)})
+                valid = self.price_rule(good)
+                self.assertEqual(valid['verdict'], 'merge')
+                self.assertEqual(valid['counterexamples'], [])
+                self.assertEqual({s['check'] for s in valid['safeguards']}, {'parent mapping', 'release inclusion'})
+                patch = valid['edit']['patch']
+                self.assertEqual(patch['after_lines'], [9])
+                self.assertIn(good, patch['diff'])
+                self.assertNotIn(bad, patch['diff'])
+
+    def test_pricing_condition_must_address_actual_evidence(self):
+        for rule in ('Request a separate price only after confirming the release.',
+                     'A separate price is required even if the cost is already bundled with the parent.',
+                     'Charge the customer separately for every component.',
+                     'Request a separate price only after confirming the release or excluding bundled cost.',
+                     'Request a separate price only after confirming a failed release and excluding bundled cost.',
+                     'Request a separate price after confirming the release without excluding bundled cost.',
+                     'Request a separate price after confirming the release and not excluding bundled cost.'):
+            with self.subTest(rule=rule):
+                result = self.price_rule(rule)
+                self.assertEqual(result['verdict'], 'hold')
+                self.assertIn('parent mapping', [d['check'] for d in result['counterexamples']])
+        only_release = self.price_rule('Always request a separate price when cost is missing.', self.cards)
+        self.assertEqual([d['check'] for d in only_release['counterexamples']], ['release inclusion'])
+        negative = self.price_rule('Do not request a separate price if the parent already includes the component cost.')
+        self.assertEqual(negative['counterexamples'], [])
+
+    def test_pricing_scope_must_match_observed_evidence(self):
+        cards = kb.from_source('OPS-180.txt', 'file',
+                               'Root cause: The component in SG was already bundled with its parent.')
+        result = self.price_rule('Always request a separate price when a component cost is blank.', cards)
+        self.assertEqual(result['counterexamples'], [])
+        self.assertNotEqual(result['verdict'], 'hold')
 
     def test_handover_and_tables(self):
         r = self.check('Mei Lin is no longer the ERP cost owner for MY.\nTable: workshop.component_cost\n'
@@ -249,6 +383,10 @@ class Review(unittest.TestCase):
         r = editor.review(view, 'Root cause: The import missed the release cutoff.\n', 'OPS-160.txt')
         self.assertTrue(r['related'])
         self.assertTrue(all(x.get('part') == 'Jira issue' for x in r['related']))
+        held = self.price_rule('Always request a separate price when the cost is missing.', view)
+        # Jira replay places OPS-104 in SG, so only the MY example applies.
+        self.assertEqual([x['existing']['source'] for x in held['counterexamples']], ['OPS-125'])
+        self.assertGreater(held['counterexamples'][0]['existing']['line'], 0)
 
     def test_cli(self):
         index = self.dir / 'index.html'
