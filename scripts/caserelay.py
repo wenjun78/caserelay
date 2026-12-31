@@ -62,7 +62,7 @@ def check(cfg):
         reviewed_seed(cfg['reviewed_seed'])
 
 
-def setup(home):
+def setup(home, include_comments=False):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / 'config.json'
     if any((home / name).exists() for name in ('config.json', 'relay.sqlite3', DATABASE, 'wiki.sqlite3', 'CaseRelay.html')):
@@ -81,7 +81,7 @@ def setup(home):
     projects = input('Approved project keys, separated by commas: ').strip().upper()
     jira = dict(kind=kind, base_url=base, auth=auth, projects=[p.strip() for p in projects.split(',')],
                 days=int(input('Jira lookback days [150]: ').strip() or '150'),
-                max_issues=2000, include_comments=False, include_routing=True)
+                max_issues=2000, include_comments=include_comments, include_routing=True)
     cfg = {'profile': profile, 'jira': jira, 'interval_minutes': 15}
     seed = input('Optional absolute path to a reviewed static reference index, or Enter: ').strip().strip('"')
     if seed:
@@ -122,7 +122,10 @@ def main():
     p.add_argument('command', choices=['demo', 'setup', 'check', 'once', 'watch'])
     p.add_argument('--home', type=Path, default=Path.home() / '.caserelay-jira')
     p.add_argument('--output', type=Path, default=Path('CaseRelay_Demo.html'), help='demo only')
+    p.add_argument('--include-comments',action='store_true',help='setup only, read selected permitted Jira comments')
     a = p.parse_args()
+    if a.include_comments and a.command!='setup':
+        p.error('--include-comments applies when creating a new profile.')
     os.umask(0o077)
     try:
         if a.command == 'demo':
@@ -132,7 +135,7 @@ def main():
         if home == kb.REF.parent or kb.REF.parent in home.parents:
             raise ValueError('Keep private state outside the Skill directory.')
         if a.command == 'setup':
-            setup(home)
+            setup(home,a.include_comments)
         elif a.command == 'check':
             check(json.loads((home / 'config.json').read_text(encoding='utf-8')))
             print('Settings validated locally. No network request made.')

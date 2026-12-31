@@ -9,6 +9,8 @@ import sqlite3
 
 import editor
 import guide
+import pricers
+import tagging
 import knowledge as kb
 
 DB = 'wiki.sqlite3'
@@ -105,9 +107,14 @@ def tickets_from(view, jira_base=None):
                status=c['basis'],date=c['date'],url=base+'/browse/'+key if base else '',
                similar=similar,duplicates=c.get('duplicates',[]),handlers=c.get('handlers',[]),
                evidence=sorted(evidence.get(key,[]),key=lambda x:x['line']))
-        for name in ('handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
+        for name in ('investigation','jira_labels','handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
             if name in c:
                 t[name]=c[name]
+        raw={e['line']:e['text'] for name in ('thread','cause','resolution','verification')
+             for e in t.get('investigation',{}).get(name,[])}
+        for e in t['evidence']:
+            if raw.get(e['line']) and raw[e['line']]!=e['text']:
+                e['original']=raw[e['line']]
         tickets.append(t)
     return tickets
 
@@ -120,7 +127,7 @@ def candidate(ticket):
         if not e['field']:
             # Preserve an unstructured finding as reported evidence, pending a reviewer.
             if any(rx.search(text) for k,rx in kb.CUES if k in ('finding','action')):
-                text='Finding: '+text
+                text='Reported context: '+text
             else:
                 continue
         if text not in fields:
@@ -443,6 +450,10 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
             raise ValueError('The workspace snapshot changed. Run another complete sync.')
         tickets=tickets_from(view,jira_base)
         by_key={t['key']:t for t in tickets}
+        label_rules=tagging.policy(home)
+        for t in tickets:
+            t['labels']=tagging.classify(t,label_rules)
+        directory=pricers.directory(view)
         rows=records(db)
         if action=='inbox':
             if not agent:
@@ -489,7 +500,11 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
             for r in db.execute('SELECT at,actor,key,event,reason,rev FROM events ORDER BY id DESC LIMIT 500'):
                 log.append(dict(zip(('at','actor','key','event','reason','rev'),r)))
         state=dict(demo=False,actor=actor,reviewer=reviewer,as_of=meta[1],tickets=tickets,
-                   wiki=wiki,drafts=drafts,log=log)
+                   wiki=wiki,drafts=drafts,log=log,pricers=directory)
         if action=='ask':
-            state['answer']=guide.answer(by_key[key],tickets,clean(p.get('text'),1500),p.get('lang','en'))
+            text=clean(p.get('text'),1500)
+            lang=p.get('lang','en')
+            state['answer']=(pricers.answer(directory,text,lang,ticket=by_key[key]) or
+                             tagging.answer(by_key[key],text,lang) or
+                             guide.answer(by_key[key],tickets,text,lang))
         return state

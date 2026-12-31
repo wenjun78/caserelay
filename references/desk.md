@@ -27,6 +27,40 @@ Follow [read-only Jira setup](setup.md) on a company-approved computer or an int
 3. For recurring updates, leave `python3 scripts/caserelay.py watch` running. The default wait is 15 minutes after each completed sync. The desk checks for updates every five minutes while visible and prompts for a refresh. A worker failure leaves the last successful snapshot visible. Inspect its time before relying on it.
 4. Open the analyst desk in a second terminal with `python3 scripts/desk.py serve`. It listens on this computer only. Do not share the temporary address, relay the port or expose the desk to the network.
 
+## Language, investigation and pricing contacts
+
+Choose **English** or **中文**. Selecting the original language shows the stored wording. Selecting the same tab again leaves the desk alone. **Original** opens the saved ticket excerpts. The displayed line numbers refer to normalized local text. Senior review can show a translated preview. Decisions always refer to the underlying draft. Feedback, free-form messages and unsaved edits stay in the language used by their authors.
+
+Try **OPS-143** for an English original and **OPS-144** for a Chinese original in the standalone demo. These cases have prepared translations. The local Python desk recognizes the included example phrases. For other free text an operator may add an optional `translation` property to the same private `desk.json` used for reviewer settings.
+
+```json
+{
+  "translation": {"port": 8080, "model": "approved-local-model"}
+}
+```
+
+Keep existing reviewer settings when adding this property. Use only an approved, locally hosted model with a JSON chat completions endpoint at `127.0.0.1` on the specified port. Configure the model to keep requests private and forbid forwarding. There is no token or remote URL setting. The desk batches up to 45 short strings for the selected case, its applicable guidance and its draft when visible. It checks language and identifiers before showing the response. Models can still mistranslate meaning. If a translation is missing or fails these checks the original stays visible. Translations are for reading only. No model is included or contacted by default.
+
+**Investigation record** separates the reported root cause, resolution and verification. Open **Comment history** for dated excerpts and follow a line link to the saved source. For a new authorized profile, use `python3 scripts/caserelay.py setup --include-comments` to include up to 12 relevant public Jira comments returned inline. One excerpt appears per selected comment. The three outcome groups can show additional labeled statements. Unlabeled outcomes remain leads for review. No author identity is required. Excluded comments, missing pages and inactive import can limit the history. A generic closure never proves what fixed an issue.
+
+**Pricers** shows named pricing contacts, filtered by market and system. Select **Ticket evidence** to check dates, the count of distinct issues and each quoted source. A referral can help locate someone. It does not establish ownership. Check historical or conflicting evidence against the current roster. From the ticket prompt try “Who is the pricer?”, “List all pricers”, “List ERP pricers in India” or “显示定价人名录”. Use `python3 scripts/desk.py pricers` to read the directory from the command line.
+
+## Local label rules
+
+The worker imports eligible existing Jira labels. At display time CaseRelay automatically classifies the original issue using transparent local rules. Select a suggested label to see the match. Jira stays read-only. The built-in topics include missing costs, parent costs, pricing, release delays and access. For a private taxonomy save `labels.json` beside `config.json`, outside the Skill and source repository. The example below uses a fictional support desk.
+
+```json
+{
+  "topics": false,
+  "rules": [
+    {"name": "web-sales", "group": "channel", "any": ["Sales Portal", "销售门户"]},
+    {"name": "erp-ap", "group": "routing", "all": ["ERP"], "any": ["APAC", "SG", "MY"], "except": ["training"]}
+  ]
+}
+```
+
+Every term under `all` must match. At least one term under a supplied `any` must match. A matching exclusion prevents a suggestion. Terms are literal and case insensitive. When two rules compete within a group, or an existing label already fills that group, the desk defers to the analyst. Check scope, exceptions and negative wording manually. To restore the default topics, remove the local override or set `topics` to true.
+
 ## Register senior reviewers
 
 An operator creates a private `desk.json` beside `config.json`. Substitute the senior's exact operating system login. A Jira display name alone does not authorize a reviewer. The optional agent account must be distinct. Use an empty agents array if no approved AI host is installed. For Cloud, set the approved browser site as `jira_web` to enable links. For Data Center the browser base defaults to the configured instance.
@@ -72,3 +106,8 @@ The first two commands support an analyst. The last four require the configured 
 在授权电脑上配置只读 Jira 同步，启动 `watch`，再用 `serve` 打开工单工作台。系统会列出疑似重复工单、相似历史案例、经办次数和工单时长中位数。经办人仅供参考，仍需人工在 Jira 指派。
 
 工单解决后，系统依据可见的解决记录生成草稿。指定资深审核人使用 `serve --review` 比较原文和建议内容，在“审核反馈”中讨论、要求修改或直接编辑。可输入“操作指引：核对发布清单和上级部件成本。”并选择“修改草稿”。批准后还需单独确认应用。下一张匹配的工单即可引用已生效的指引、来源和版本。原始依据变化会触发重新审核。
+
+
+在 **English** 和 **中文** 间切换时，英文与中文原文始终保留。真实工单的自由文本需要获准使用的本地翻译模型。点击“原文”查看依据。审核确认采用原始草稿。要查看 Jira 讨论，请在获准的范围内通过 `setup --include-comments` 创建新配置。工作台显示可见评论中的相关摘录，并分别列出根因、处理方法和验证记录。
+
+“定价人名录”可按系统或市场筛选。点开工单依据，可核对职责原文、日期及工单编号。经办人、转介联系人或过往负责人不会自动被认定为当前定价人。工作台自动建议的标签仅保存在本地视图中，不会写入 Jira。

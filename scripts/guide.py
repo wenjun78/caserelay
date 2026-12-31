@@ -188,7 +188,7 @@ def _sources(ticket, tickets, question, t):
         out.append(f"{key} · {row.get('date', '')} · {row['title']}")
         excerpts = row.get('evidence', [])
         if excerpts:
-            out.extend(f"  L{e['line']}  “{e['text']}”" for e in excerpts[:5])
+            out.extend(f"  L{e['line']}  “{e.get('original',e['text'])}”" for e in excerpts[:5])
         elif row.get('summary'):
             out.append(t('Summary only — ', '仅有摘要 — ') + row['summary'])
     out.append(t('These are saved excerpts. Check the original issue in Jira for later changes.',
@@ -215,6 +215,32 @@ def _assignment(ticket, t):
     return '\n'.join(out)
 
 
+def investigation_answer(tickets,default_key,text,lang='en'):
+    if not re.search(r'(?i)\b(?:rca|root cause|resolution|resolved by|how was .*fixed|what fixed|conversation|comments?|discussion|verification|what was done)\b|根因|解决方案|处理方法|评论|沟通记录|对话|如何解决|怎么处理|排查记录',text):
+        return None
+    t=_tr(lang)
+    key=next((s.upper() for s in _KEY.findall(text) if s.upper().partition('-')[0]==default_key.partition('-')[0]),default_key)
+    target=next((r for r in tickets if r['key']==key),None)
+    if target is None:
+        return t('That issue is outside this snapshot.','当前快照中没有该工单。')
+    inv=target.get('investigation',{})
+    out=[key+' · '+t('Reported evidence. Check the original issue.','工单记录，请核对原文。')]
+    for field,heading in [('cause',t('Root cause','根因')),('resolution',t('Resolution','处理方法')),('verification',t('Verification','验证'))]:
+        values=inv.get(field,[])
+        if values:
+            out.extend('L'+str(e['line'])+' · '+e['text'] for e in values)
+        else:
+            out.append(heading+' — '+t('no explicit statement','未明确记录'))
+    if re.search(r'(?i)comment|discussion|conversation|thread|讨论|评论|对话|沟通记录|排查记录',text):
+        out.append(t('Selected Jira comments','Jira 评论摘录'))
+        out.extend((e['date']+' ' if e['date'] else '')+'L'+str(e['line'])+' · '+e['text'] for e in inv.get('thread',[]))
+    if inv.get('coverage')=='disabled':
+        out.append(t('Comment import is disabled.','未启用评论导入。'))
+    elif inv.get('coverage')=='partial':
+        out.append(t('Only part of the discussion was available.','仅获取了部分评论。'))
+    return '\n'.join(out)
+
+
 def answer(ticket, tickets, text, lang='en'):
     """Retrieve the relevant evidence for a question without changing the case."""
     t = _tr(lang)
@@ -222,6 +248,9 @@ def answer(ticket, tickets, text, lang='en'):
     visible = {c['key']: c for c in tickets}
     if re.search(r'\b(?:sources?|cite|citation|original|evidence|where from)\b|原文|出处|来源|证据', q):
         return _sources(ticket, tickets, text, t)
+    investigation=investigation_answer(tickets,ticket['key'],text,lang)
+    if investigation:
+        return investigation
     if re.search(r'\b(?:assign\w*|route|routing|handler\w*|who|median|time spent)\b|分配|指派|转给|经办|谁|工时|耗时', q):
         ids = [key.upper() for key in _KEY.findall(text)]
         target = visible.get(ids[0]) if ids else ticket

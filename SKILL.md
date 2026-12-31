@@ -1,6 +1,6 @@
 ---
 name: caserelay
-description: Guide Jira support cases using approved incident knowledge. Find similar and possible duplicate tickets, suggest manual routing, turn resolutions into review drafts, and discuss wiki corrections with a senior. Use for CaseRelay, 工单接力、相似工单、指派建议、知识审稿、审核反馈、操作指引 and 变更日志.
+description: Guide Jira support cases using approved incident knowledge. Find similar and possible duplicate tickets, suggest manual routing and labels, locate pricers, inspect bilingual Jira discussions, turn resolutions into review drafts, and discuss wiki corrections with a senior. Use for CaseRelay, 工单接力、相似工单、指派建议、知识审稿、审核反馈、操作指引 and 变更日志.
 ---
 
 # CaseRelay
@@ -17,6 +17,13 @@ For a live ticket, start with the [case desk](references/desk.md). For a demonst
 4. If routing is relevant, show the suggested assignee, count of relevant cases, time measure, measured sample size and supporting keys. Explain that final assignee and total issue time are proxies. Never infer individual speed or current availability. Assignment is manual in Jira.
 5. Help the analyst progress independently. Ask a senior only when evidence is missing, conflicting or outside approved scope, or a decision requires authorization. Before closure, draft a concise resolution note covering scope, symptom, cause, correction, exceptions and a reproducible verification. The analyst decides what to post in Jira.
 6. The local worker proposes a wiki entry on a successful refresh after resolution. A proposal is private to the review workflow. Never present its recommendation as approved. After a human applies it, the next matching case can retrieve the approved version. The model's weights remain unchanged.
+
+## Investigate a resolution, classify a case or find a pricer
+
+- Respect the selected reading language. If it matches the original, reproduce the stored wording. If it differs, translate for reading. Preserve ticket IDs, product identifiers, times, values and names. Distinguish translations from original quotes. Never translate an approval into a different edit.
+- Check the authorized investigation record, including the selected Jira conversation. Show dated evidence for cause, resolution and verification separately. If there are multiple explanations, show the disagreement. Identify missing comments or a partial window. Distinguish proposed fixes from verified outcomes. A status alone cannot close an evidence gap.
+- Display existing Jira labels and local suggestions separately. Cite the specific clue for each. Follow the configured rule groups. Ask for missing market or channel evidence when a choice is ambiguous. Never write labels back to Jira.
+- For the pricing directory use `python3 scripts/desk.py pricers`. Show name, system, market, status, ticket count, last evidence date and the cited lines. Scope a single contact question to the ticket. For a list, use the requested filters. Distinguish a stated responsibility, a referral, a former role and conflicting reports. Never infer a pricer from assignment counts, a signature or a copied recipient.
 
 ## Senior feedback and instructions
 

@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 import jira_read
+import investigation
 import routing
 import learning
 import knowledge as kb
@@ -24,11 +25,29 @@ def safe(line, length=250):
     return kb.scrub(line, length)
 
 
+def _evidence(row, lines, day, subject):
+    """A signature in the issue description must not mask later comments."""
+    ranges = row.get('comment_ranges', [])
+    stop = ranges[0]['line'] - 1 if ranges else len(lines)
+    cards = kb.from_source(row['source'], 'Jira issue', '\n'.join(lines[:stop]), day, subject)
+    for ref in ranges:
+        start = ref['line'] - 1
+        body = '\n'.join(lines[start:ref['last']])
+        for card in kb.from_source(row['source'], 'Jira issue', body, ref['date'][:10], subject):
+            # Card identity includes the date and full issue line number.
+            card['line'] += start
+            del card['id']
+            cards.append(kb.card(**card))
+    return cards
+
+
 def summarize(row, track_evidence=False):
     """Keep short reported evidence. Do not store the full API response."""
     if row['status'] not in ('open', 'resolved') or row['id'] != 'jira:' + row['source']:
         raise ValueError('A Jira issue is required.')
-    subject = safe(row['title']) or 'Restricted subject'
+    live = 'comment_coverage' in row
+    subject = '' if live and investigation.sensitive(row['title']) else safe(row['title'])
+    subject = subject or 'Restricted subject'
     title = row['source'] + ' · ' + subject
     part = 'Jira issue'
     text = row['text']
@@ -38,19 +57,33 @@ def summarize(row, track_evidence=False):
     systems = kb.uniq(x.upper() for x in kb.SYS.findall(subject))
     system = systems[0] if len(systems) == 1 else ''
     day = row['updated'][:10]
-    cleaned = '\n'.join('' if SENSITIVE.search(line) or kb.SKIP.search(line)
-                        else line for line in text.splitlines())
-    evidence = kb.from_source(row['source'], part, cleaned, day, subject)
+    lines = ['' if SENSITIVE.search(line) or kb.SKIP.search(line)
+             or live and investigation.sensitive(line) else line
+             for line in text.splitlines()]
+    # Imported replay fixtures retain their original shape. Only authenticated
+    # Jira-shaped inputs provide comment coverage and literal label metadata.
+    details, dates = None, {}
+    if live:
+        details, dates = investigation.extract(row, lines)
+    cleaned = '\n'.join(lines)
+    evidence = _evidence(row, lines, day, subject)
     preview = []
-    for n, line in enumerate(text.splitlines(), 1):
+    extras = 0
+    for n, line in enumerate(lines, 1):
         clean = safe(line, 240)
         if not clean or SQL.search(clean) or re.match(r'(?i)^(?:hello|hi|thanks|dear|best regards|regards|--)(?:\W|$)', clean):
             continue
-        if len(preview) < 3:
+        if len(preview) < 3 and n not in dates and line != 'Reported in a Jira comment':
             preview.append(clean)
-        if len(evidence) < 14 and not kb.ATTR.fullmatch(line.strip()) and any(rx.search(clean) for _, rx in kb.CUES):
+        if kb.ATTR.fullmatch(line.strip()):
+            continue
+        targeted = details is not None and (investigation.role(line) or n in dates and investigation.outcome(line))
+        ordinary = len(evidence) < 14 and any(rx.search(clean) for _, rx in kb.CUES)
+        if ordinary or targeted and extras < 36:
+            extras += int(not ordinary)
             evidence.append(kb.card(
-                'note', subject + ' · Review', clean, row['source'], part, n, day, system, '', tickets,
+                'note', subject + ' · Review', clean, row['source'], part, n,
+                dates.get(n, day)[:10], system, '', tickets,
                 basis='candidate', warning='Check the Jira issue before promoting this claim.'))
     curated = []
     for c in evidence:
@@ -72,6 +105,8 @@ def summarize(row, track_evidence=False):
     record = {k: row[k] for k in ['id', 'source', 'when', 'updated', 'status']}
     record.update(title=title, text=matchtext[:2200], tickets=tickets)
     packet = dict(record=record, focus=focus, evidence=curated)
+    if details is not None:
+        focus.update(investigation=details, jira_labels=row['jira_labels'])
     # Detect changed source wording even beyond the short index preview.
     if track_evidence and row["status"] == "resolved":
         focus['evidence_digest'] = sha256(cleaned.encode('utf-8')).hexdigest()

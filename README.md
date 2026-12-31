@@ -15,6 +15,12 @@ A blank cost on a quote can mean a release arrived late. It can also mean the pa
 
 Download the HTML before opening it. The standalone example uses fictional cases and resets on reload. To exercise the real Python workflow on simulated Jira data, run `python3 scripts/desk.py rehearse` in the extracted full package. With an approved profile, the worker automatically refreshes cases and stages new resolution evidence. The private desk retrieves published articles and keeps a daily review log. An authorized AI agent can read a case brief and discuss or revise a proposal. Only the human reviewer can approve and apply it through the desk.
 
+## Trace a claim back to the discussion
+
+The bilingual desk preserves the source text while switching views. Compare the English original in OPS-143 and the Chinese original in OPS-144. Open **Investigation record** for a reported cause, resolution, verification and selected Jira comments. Follow a source line to inspect the original. Existing Jira labels are shown separately from automatic local suggestions.
+
+Open **Pricers** to see the source of each contact, the market and system, and whether they were named directly, referred or superseded. A person handling many tickets is not automatically the pricing owner. The [desk guide](references/desk.md#language-investigation-and-pricing-contacts) describes optional comment import, private label rules and local translation of live tickets.
+
 ## Would you publish this rule?
 
 > Always request a separate price when a component cost is blank.

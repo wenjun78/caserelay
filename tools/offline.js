@@ -16,6 +16,98 @@ const relay = (() => {
     };
     return {...row,guidance,steps:steps(row.steps,'Approved guidance'),steps_zh:steps(row.steps_zh,'已审核指引')};
   }
+  const pairs=/*PHRASES*/{};
+  const reverse=Object.fromEntries(Object.entries(pairs).map(([en,cn])=>[cn,en]));
+  function translated(s,zh,flags=new Set()){
+    const book=zh?pairs:reverse;
+    return String(s??'').split('\n').map(row=>{
+      if(Object.hasOwn(book,row)){flags.add('translated');return book[row]}
+      const field=row.match(/^([^:：]{1,22})[:：]\s*(.+)$/);
+      if(field&&(Object.hasOwn(pairs,field[1])||Object.hasOwn(reverse,field[1]))){
+        const label=book[field[1]]||field[1], value=translated(field[2],zh,flags);
+        if(label!==field[1])flags.add('translated');
+        return (label===field[1]&&value===field[2])?row:label+(zh?'：':': ')+value;
+      }
+      if(row&&!/^[A-Z0-9 ._-]+$/.test(row)&&zh!==/[\u3400-\u9fff]/.test(row))flags.add('unavailable');
+      return row;
+    }).join('\n')
+  }
+  const time=(r,h)=>r.date+'T'+h+':00.000Z';
+  function evidence(r,field,value,h){
+    const next=Math.max(0,...r.evidence.map(e=>e.line))+1;
+    const text=r.nativeZh?translated(value,true):value;
+    const item={text,line:next,date:time(r,h)};
+    r.evidence.push({...item});r.investigation.thread.push(item);
+    if(field)r.investigation[field].push(item);
+    return item;
+  }
+  function enrich(tickets){
+    const fixes=['Kept the bundled amount on the parent line.','Used the next completed release.',
+      'Kept the bundled amount on the parent line.','Refreshed the quote and compared the configuration.',
+      'Waited for the batch completion notice.'];
+    tickets.forEach((r,i)=>{
+      r.nativeZh=[1,4].includes(i);
+      if(r.nativeZh){
+        r.title=translated(r.title,true);r.summary=translated(r.summary,true);
+        r.evidence=r.evidence.map(e=>({...e,text:translated(e.text,true)}));
+      }
+      r.investigation={thread:[],cause:[],resolution:[],verification:[],coverage:'selected'};
+      r.jira_labels=['quote-support'];
+      r.labels=[{name:'missing-cost',reason: r.nativeZh?'成本为空':'Component cost',source:r.key+' L1'}];
+      if(i<2){
+        evidence(r,'',i===0?'The 11:10 release lists C-018. Does Q-4821 already include its cost in the parent?':'The release is confirmed. Waiting for the parent cost breakdown.','11:18');
+      }else{
+        const cause=r.evidence[1].text,check=r.evidence[2].text;
+        r.evidence.splice(1);
+        evidence(r,'cause',cause,'09:05');
+        evidence(r,'resolution','Resolution: '+fixes[i-2],'09:25');
+        evidence(r,'verification',check,'09:40');
+        if([2,4].includes(i))r.labels.push({name:'bundled-cost',reason:r.nativeZh?'计入上级部件':'included in parent',source:r.key+' L2'});
+        if(i===3)r.labels.push({name:'release-delay',reason:'after the release cutoff',source:r.key+' L2'});
+      }
+    });
+    return [
+      ['Yuna Lim','ERP','MY','reported',[2,5],'MY ERP pricer: Yuna Lim'],
+      ['Chen Wei','ERP','CN','reported',[4],'Chen Wei 负责中国 ERP 定价。'],
+      ['Anika Rao','ERP','IN','reported',[3],'India ERP pricer: Anika Rao'],
+      ['Nora Lee','ERP','SG','referral',[6],'Please contact Nora Lee for SG ERP pricing.'],
+      ['Jules Tan','ERP','MY','former',[5],'Jules Tan is no longer the MY ERP pricer.']
+    ].map(([name,system,market,status,ids,text])=>{
+      const sources=ids.map(i=>{
+        const r=tickets[i],line=r.evidence.length+1;
+        r.evidence.push({text,line});
+        return {key:r.key,line,date:r.date,text};
+      });
+      return {name,system,market,status,count:sources.length,last_date:sources[0].date,sources};
+    });
+  }
+  function localized(r,zh){
+    const raw=guided(r),view=copy(raw),flags=new Set();
+    const tr=s=>translated(s,zh,flags);
+    view.title=tr(raw.title);view.summary=tr(raw.summary);
+    for(const field of ['thread','cause','resolution','verification']){
+      view.investigation[field]=raw.investigation[field].map(e=>({...e,text:tr(e.text)}));
+    }
+    view.translation=flags.size>1?'mixed':[...flags][0]||'original';
+    view.original=raw;
+    view.guidance=raw.guidance.map(g=>({...g,title:tr(g.title),text:tr(g.text)}));
+    view.similar=raw.similar.map(m=>({...m,differences:m.differences.map(tr)}));
+    view.duplicates=raw.duplicates.map(m=>({...m,reason:tr(m.reason),title:tr(data.tickets.find(a=>a.key===m.key)?.title||m.title)}));
+    for(const k of ['steps','steps_zh'])view[k]=raw[k].map(item=>{
+      const sections=item.split(' — ');
+      return sections.length===2?sections[0]+' — '+tr(sections[1]):tr(item);
+    });
+    return view;
+  }
+  function roleList(text,zh){
+    const scopes=[['MY',/\bMY\b|malaysia|马来西亚/],['IN',/\bIN\b|india|印度/],['SG',/\bSG\b|singapore|新加坡/],['CN',/\bCN\b|china|中国/]].filter(x=>x[1].test(text)||x[1].test(text.toLowerCase()));
+    if(!scopes.length&&!/pricers|list|all|名单|列表|名录|所有|全部|哪些|directory/i.test(text))scopes.push(['MY']);
+    const unknown=text.replace(/\b(?:MY|IN|CN|SG|ERP|Malaysia|India|Singapore|China|pricing|contact[s]?|who|are|the|for|me|please|list|of|in|show|pricers?|all|a|is|can|give|you|owner|current|s|and|what|provide)\b|请|查看|所有|名单|定价|价格|负责人|人员|工单|联系人|列表|有|谁|的|是|印度|中国|新加坡|马来西亚|哪些|显示|给我|一份|列出|按|市场|系统|全部|负责|人|[\s.,?!？。，]/gi,'');
+    const rows=data.pricers.filter(row=>!unknown&&(!scopes.length||scopes.some(([scope])=>scope===row.market)));
+    const status=zh?{reported:'工单记录',referral:'仅转介',former:'已不再负责'}:{reported:'reported',referral:'referral only',former:'former'};
+    if(!rows.length)return zh?'没有匹配记录。请在定价联系人目录中筛选。':'No matching evidence. Check the Pricers directory.';
+    return [zh?'演示联系人，请核实当前职责。':'Fictional contacts. Verify current responsibility.',...rows.map(r=>r.name+' · '+r.market+' / '+r.system+' · '+status[r.status]+' · '+r.sources.map(x=>x.key+' L'+x.line).join(', '))].join('\n');
+  }
   const handlers = [
     {name:'Mei Lin', count:3, timed:3, median_hours:1.5, metric:'worklog',keys:['OPS-125','OPS-119','OPS-115']},
     {name:'Alex Tan',count:2,timed:2,median_hours:2,metric:'worklog',keys:['OPS-104','OPS-109']}
@@ -40,9 +132,10 @@ const relay = (() => {
       steps_zh:i<2?['与另一张工单核对报价单 Q-4821 和组件 C-018，避免重复排查。','确认 11:10 的发布批次包含该配置。','核对上级部件是否已包含 C-018 的成本，再决定是否需要单独报价。']:[check],
       guidance:[], evidence:[{line:1,text:summary},...(cause?[{line:2,text:'Root cause: '+cause},{line:3,text:'Verification: '+check}]:[])]
     }));
+    const pricers=enrich(tickets);
     const prior=tickets[2];
-    const wiki=[{key:prior.key,title:prior.title,version:1,text:prior.evidence[2].text}];
-    data={demo:true,reviewer:true,actor:'Demo reviewer',as_of:'2026-06-20T11:30:00Z',tickets,wiki,drafts:[],log:[{at:'2026-06-12T09:00:00Z',actor:'Demo reviewer',key:'OPS-125',event:'applied',reason:'Confirmed the parent mapping.'}]};
+    const wiki=[{key:prior.key,title:prior.title,version:1,text:prior.evidence[3].text}];
+    data={demo:true,reviewer:true,actor:'Demo reviewer',as_of:'2026-06-20T11:30:00Z',tickets,wiki,pricers,drafts:[],log:[{at:'2026-06-12T09:00:00Z',actor:'Demo reviewer',key:'OPS-125',event:'applied',reason:'Confirmed the parent mapping.'}]};
   }
   start();
   return async (action,p={}) => {
@@ -53,7 +146,21 @@ const relay = (() => {
     const log=(event,reason,actor=data.actor)=>data.log.unshift({at:new Date().toISOString(),actor,key:p.key,event,reason});
     let answer;
     if(action==='ask'){
-      if(/assign|route|handle|分配|指派|处理人/i.test(text))answer=t.handlers.length?bi('Mei Lin handled 3 similar cases. Median total work logged per issue was 1.5 hours. Check availability and assign manually in Jira.','Mei Lin 曾处理 3 张相似工单，每单登记总工时中位数为 1.5 小时。请确认人员安排并手动分配。'):bi('No routing suggestion for a resolved issue.','已解决的工单不推荐分配。');
+      if(/pricers?|pricing contacts?|定价人|定价负责|价格负责|定价联系|谁负责定价|定价名单/i.test(text))answer=roleList(text,zh);
+      else if(/labels?|tags?|标签|分类|打标/i.test(text))answer=[bi('Existing Jira labels','Jira 现有标签')+' · '+t.jira_labels.join(', '),bi('Local classification only','仅本地自动分类'),...t.labels.map(x=>x.name+' · '+x.reason+' · '+x.source)].join('\n');
+      else if(/root cause|resolution|conversation|comments?|what fixed|how was|根因|原因|处理方法|解决方案|对话|讨论记录/i.test(text)){
+        const id=text.match(/OPS-\d+/i)?.[0]?.toUpperCase();
+        const ref=id?data.tickets.find(x=>x.key===id):t;
+        if(!ref)answer=bi('No such issue in this demo.','演示中没有该工单。');
+        else {
+          const info=localized(ref,zh).investigation;
+          answer=[ref.key+' · '+bi('Reported evidence','工单记录'),...info.thread.map(i=>i.date.slice(0,16)+' · L'+i.line+' '+i.text)];
+          if(!info.cause.length)answer.push(bi('No confirmed root cause recorded.','未记录明确根因。'));
+          if(!info.resolution.length)answer.push(bi('No resolution recorded.','未记录解决方案。'));
+          answer=answer.join('\n');
+        }
+      }
+      else if(/assign|route|handle|分配|指派|处理人/i.test(text))answer=t.handlers.length?bi('Mei Lin handled 3 similar cases. Median total work logged per issue was 1.5 hours. Check availability and assign manually in Jira.','Mei Lin 曾处理 3 张相似工单，每单登记总工时中位数为 1.5 小时。请确认人员安排并手动分配。'):bi('No routing suggestion for a resolved issue.','已解决的工单不推荐分配。');
       else if(/duplica|重复/i.test(text)&&t.duplicates.length)answer=t.duplicates[0].key+' · '+bi('Compare Q-4821 and C-018 before treating this as a duplicate. No tickets have been merged.','先核对 Q-4821 和 C-018。未合并任何工单。');
       else if(/similar|history|过去|历史|相似/i.test(text)&&t.similar.length)answer=bi('OPS-125 had bundled cost. OPS-104 missed a release. A release manifest distinguishes the two.','OPS-125 的成本已合并，OPS-104 错过发布。核查发布清单可区分两种情况。');
       else if(/evidence|source|原文|来源/i.test(text)){
@@ -65,14 +172,18 @@ const relay = (() => {
       else if(/not bundled|未计入上级/i.test(text))answer=bi('Check the effective date and component mapping for the released configuration.','检查已发布配置中的组件映射与生效日期。');
       else if(/parent (already )?(includes|covers)|is bundled|已计入上级/i.test(text))answer=bi('Reconcile the parent total with the bill of materials. Is the cost included exactly once? See OPS-125.','核对上级部件总额与物料清单。该金额是否已计入一次？参考 OPS-125。');
       else if(/release (log |manifest )?(includes|confirmed)|已确认发布/i.test(text))answer=bi('Check the parent cost against the bill of materials. Is the component bundled? See OPS-125.','核对物料清单，组件成本是否已计入上级部件？参考 OPS-125。');
-      else if(/wiki|knowledge|approved|知识库|已审核/i.test(text))answer=guided(t).guidance.map(w=>w.key+' v'+w.version+' · '+w.text).join('\n')||bi('No approved match.','暂无适用的已审核条目。');
-      else answer=guided(t)[zh?'steps_zh':'steps'].join('\n');
+      else if(/wiki|knowledge|approved|知识库|已审核/i.test(text))answer=localized(t,zh).guidance.map(w=>w.key+' v'+w.version+' · '+w.text).join('\n')||bi('No approved match.','暂无适用的已审核条目。');
+      else answer=localized(t,zh)[zh?'steps_zh':'steps'].join('\n');
     } else if(action==='resolve'&&p.key==='OPS-143'&&t.status==='open'){
       t.status='resolved';t.handlers=[];t.duplicates=[];t.handler='Mei Lin';
       data.tickets[1].duplicates=[];data.tickets[1].similar.unshift({key:t.key,matched:['Q-4821','C-018'],differences:[]});
       for(const row of data.tickets.slice(0,2)){row.steps.shift();row.steps_zh.shift()}
       const body='Scope: MY ERP quotes\nSymptom: Component cost is blank after import.\nRoot cause: The parent assembly includes the component cost.\nResolution: Keep the parent price and avoid a second charge.\nVerification: Check release inclusion and reconcile the parent assembly total.';
-      t.evidence=body.split('\n').map((text,i)=>({line:i+1,text}));
+      const facts=body.split('\n');
+      evidence(t,'cause',facts[2],'11:44');
+      evidence(t,'resolution',facts[3],'11:51');
+      evidence(t,'verification','Verification: Confirmed that the parent total includes C-018 exactly once.','12:02');
+      t.labels.push({name:'bundled-cost',reason:'parent assembly includes',source:t.key+' L'+t.investigation.cause[0].line});
       data.drafts.unshift({key:t.key,title:t.title,status:'pending',rev:1,base:0,before:'',text:body,issues:[],messages:[],sources:[t.key,'OPS-125','OPS-104']});
       log('drafted','Resolution evidence received.','CaseRelay');
     } else if(!['state','reset'].includes(action)){
@@ -115,6 +226,8 @@ const relay = (() => {
       } else throw Error('This action needs a new review.');
       d.rev++;log(action,why||'Draft discussion');
     }
-    return copy({...data,tickets:data.tickets.map(guided),answer});
+    const drafts=data.drafts.map(d=>{const preview=translated(d.text,zh);return preview!==d.text?{...d,preview}:d});
+    const wiki=data.wiki.map(w=>({...w,title:translated(w.title,zh),text:translated(w.text,zh),original:w}));
+    return copy({...data,tickets:data.tickets.map(r=>localized(r,zh)),drafts,wiki,answer});
   };
 })();

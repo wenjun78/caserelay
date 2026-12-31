@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import sys
@@ -12,6 +13,8 @@ import webbrowser
 
 import knowledge as kb
 import learning
+import localize
+import guide
 import relay_core
 import review
 
@@ -40,7 +43,7 @@ def policy(home):
     if path.is_symlink() or not path.is_file():
         raise ValueError('Choose a local desk policy file.')
     cfg=json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(cfg,dict) or set(cfg)-{'reviewers','jira_web','agents'}:
+    if not isinstance(cfg,dict) or set(cfg)-{'reviewers','jira_web','agents','translation'}:
         raise ValueError('Invalid desk policy.')
     for group in ('reviewers','agents'):
         names=cfg.get(group,[])
@@ -48,6 +51,7 @@ def policy(home):
             raise ValueError('List exact operating system accounts.')
     if set(cfg.get('agents',[])) & set(cfg.get('reviewers',[])):
         raise ValueError('Keep agent and senior reviewer accounts separate.')
+    localize.validate(cfg.get('translation'))
     if cfg.get('jira_web'):
         kb._jira_base(cfg['jira_web'])
     return cfg
@@ -74,23 +78,31 @@ def rehearsal(home,resolved=False):
         ('OPS-119','MY ERP component cost missing at release','The previous quote used a stale component mapping.',
          'Compare mappings on a refreshed quote.','Mei Lin',2)]
     cfg={'profile':'fictional', 'jira':{'kind':'datacenter','base_url':'https://jira.example.invalid',
-        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True}}
+        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True,'include_comments':True}}
     items=[]
     for n,(key,title,cause,check,name,hours) in enumerate(cases):
         day=5+n
-        items.append({'key':key,'fields':dict(summary=title,
-            description='Scope: MY ERP\nSymptom: Component cost missing from the quote.\nRoot cause: '+cause+
-                        '\nVerification: '+check,created=f'2026-06-{day:02d}T01:00:00Z',
+        contacts=['India ERP pricer: Anika Rao','MY ERP pricer: Yuna Lim','MY ERP pricer: Yuna Lim']
+        corrections=['Used the next completed release.','Kept the bundled amount on the parent line.',
+                     'Refreshed the quote and compared the configuration.']
+        discussion=[dict(body=line,created=f'2026-06-{day:02d}T0{j+3}:15:00Z')
+                    for j,line in enumerate([contacts[n],'Root cause: '+cause,'Resolution: '+corrections[n],'Verification: '+check])]
+        items.append({'key':key,'fields':dict(summary=title,labels=['quote-support'],comment={'comments':discussion},
+            description='Scope: MY ERP\nSymptom: Component cost missing from the quote.',created=f'2026-06-{day:02d}T01:00:00Z',
             updated=f'2026-06-{day:02d}T09:00:00Z',resolutiondate=f'2026-06-{day:02d}T08:00:00Z',
             status={'statusCategory':{'key':'done'}},resolution={'name':'Fixed'},
             assignee={'accountId':'demo-person-'+name[0],'displayName':name},timespent=hours*3600)})
     for key in ('OPS-144','OPS-143'):
         is_done=resolved and key=='OPS-143'
         desc='Scope: MY ERP\nSymptom: Quote Q-4821 has a missing component cost for C-018 after import.'
+        comments=[dict(body='Question: The 11:10 release lists C-018. Does Q-4821 already include its cost in the parent?',created='2026-06-20T11:15:00Z')] if key=='OPS-143' else []
         if is_done:
-            desc+='\nRoot cause: The cost was bundled into the parent assembly.\nResolution: Kept the parent price and avoided a second charge.\nVerification: Matched the 11:10 release to the configuration and reconciled the total.'
+            for n,text in enumerate(['Root cause: The cost was bundled into the parent assembly.',
+                    'Resolution: Kept the parent price and avoided a second charge.',
+                    'Verification: Matched the 11:10 release to the configuration and reconciled the total.']):
+                comments.append(dict(created=f'2026-06-20T12:{10+n*10}:00Z',body=text))
         items.append({'key':key,'fields':dict(summary='MY ERP component cost missing after import',
-            description=desc,created='2026-06-20T07:00:00Z',
+            description=desc,labels=['quote-support'],comment={'comments':comments},created='2026-06-20T07:00:00Z',
             updated='2026-06-20T13:00:00Z' if is_done else
                     ('2026-06-20T11:30:00Z' if key=='OPS-143' else '2026-06-20T10:45:00Z'),
             status={'statusCategory':{'key':'done' if is_done else 'new'}})})
@@ -125,7 +137,16 @@ class Desk:
         state=learning.dispatch(self.home,self.actor,self.senior,action,payload,base_url(self.home,cfg))
         state['demo']=self.demo
         state['temporary']=self.demo
-        return state
+        if payload.get('lang') not in ('en','zh'):
+            return state
+        lang=payload['lang']
+        focus=payload.get('key') or payload.get('activeKey','')
+        result=localize.render(state,lang,focus,cfg.get('translation'))
+        if action=='ask':
+            question=payload.get('text','')
+            if not re.search(r'(?i)source|original|cite|evidence|原文|出处|来源|证据',question):
+                result['answer']=guide.investigation_answer(result['tickets'],focus,question,lang) or result['answer']
+        return result
 
 
 def make_server(desk):
@@ -205,6 +226,8 @@ def bridge(home, key, mode, text=None, rev=None):
     is_agent=actor in cfg.get('agents',[])
     if mode in ('respond','suggest','feedback','inbox') and not is_agent:
         raise ValueError('Use an operator-authorized agent account for the feedback bridge.')
+    if mode=='pricers':
+        return learning.dispatch(home,actor,False)['pricers']
     if mode=='inbox':
         return learning.dispatch(home,actor,False,'inbox',agent=True)
     if mode in ('respond','suggest'):
@@ -225,7 +248,7 @@ def guide_language(text):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     sub=ap.add_subparsers(dest='command',required=True)
-    for name in ('serve','rehearse','brief','ask','inbox','feedback','respond','suggest'):
+    for name in ('serve','rehearse','brief','ask','inbox','pricers','feedback','respond','suggest'):
         cmd=sub.add_parser(name)
         if name=='rehearse':
             continue
@@ -233,7 +256,7 @@ def main():
         if name=='serve':
             cmd.add_argument('--review',action='store_true')
             continue
-        if name=='inbox':
+        if name in ('inbox','pricers'):
             continue
         cmd.add_argument('key')
         if name in ('respond','suggest','ask'):

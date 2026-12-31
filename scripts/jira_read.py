@@ -9,12 +9,10 @@ from hashlib import sha256
 import re
 from urllib.parse import urlsplit
 
-_FIELDS = 'summary,description,created,updated,project,status,resolution'
+import investigation
+
+_FIELDS = 'summary,description,created,updated,project,status,resolution,labels'
 _PROJECT = re.compile(r'[A-Z][A-Z0-9_]{0,31}')
-_RELEVANT = re.compile(
-    r'(?i)\b(?:root cause|cause|resolved|resolution|fix(?:ed)?|deployed|verified|'
-    r'workaround|confirmed|rollback|validation|reproduced|next check)\b|'
-    r'根因|原因|修复|验证|已解决|排查|复现|处理方法')
 _PAGES = 500
 
 
@@ -94,23 +92,6 @@ def _plain(value):
     return ''.join(out).strip()
 
 
-def _comments(bundle):
-    """Optional sample of up to three unrestricted, outcome-related inline comments."""
-    if not isinstance(bundle, dict) or not isinstance(bundle.get('comments'), list):
-        return []
-    captured = []
-    for comment in reversed(bundle['comments']):
-        if (not isinstance(comment, dict) or comment.get('visibility') or
-                comment.get('jsdPublic') is False or comment.get('public') is False):
-            continue
-        body = _plain(comment.get('body'))
-        if body and len(body) <= 1500 and _RELEVANT.search(body):
-            captured.append('Reported in a Jira comment\n' + body)
-            if len(captured) == 3:
-                break
-    return list(reversed(captured))
-
-
 def _excluded(label):
     """Administrative closure is not evidence of a successful fix."""
     return isinstance(label, str) and label.strip().casefold() in {
@@ -183,13 +164,25 @@ def _record(row, cfg):
     if isinstance(label, str) and label:
         parts.append(('Jira resolution field' if done else 'Prior resolution field on open ticket')
                      + ' — ' + label)
+    # Share line coordinates with both the investigation and the evidence cards.
+    lines = '\n\n'.join(p for p in parts if p).splitlines()
+    ranges, coverage = [], 'disabled'
     if cfg.get('include_comments'):
-        parts.extend(_comments(f.get('comment')))
+        selected, coverage = investigation.comments(f.get('comment'), _plain, _utc)
+        for date, excerpt in selected:
+            if lines:
+                lines.append('')
+            lines.append('Reported in a Jira comment')
+            start = len(lines) + 1
+            lines.extend(excerpt)
+            ranges.append(dict(line=start, last=len(lines), date=date))
     created, updated = _utc(f.get('created')), _utc(f.get('updated'))
     if updated < created:
         raise ValueError('Jira update predates creation.')
     record = {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
-              'text': '\n\n'.join(p for p in parts if p), 'when': created, 'updated': updated,
+              'text': '\n'.join(lines), 'when': created, 'updated': updated,
+              'comment_ranges': ranges, 'comment_coverage': coverage,
+              'jira_labels': investigation.labels(f.get('labels')),
               'status': 'resolved' if done else 'open', 'tickets': [key]}
     excluded = done and (_excluded(label) or _excluded(status.get('name') if isinstance(status, dict) else None))
     if excluded:

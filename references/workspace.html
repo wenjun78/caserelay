@@ -35,7 +35,9 @@ header button:hover{background:#21454c}header .chosen{color:white;background:#27
 nav{gap:5px!important}
 .navN{font-size:11px;line-height:18px;min-width:18px;border-radius:6px;background:#8decce;color:#103934;padding:1px 4px}
 .rightbar{margin-left:auto;gap:6px}
-#lang{min-height:34px;border:1px solid #5f8086;font-size:13px;padding:6px 11px;color:white}
+#lang{display:inline-flex;gap:2px;background:#183d46;border:1px solid #50737b;padding:3px;border-radius:9px}
+#lang button{font-size:13px;color:#e2eff1;min-height:29px;border-radius:6px;padding:4px 9px}
+#lang [aria-pressed=true]{color:#0f3d35;background:#a9f0d9}
 .ghost{border:0;padding:8px 5px;background:none;color:var(--teal)}
 .primary,.primary:hover{color:white;background:var(--teal);border-color:var(--teal)}
 .primary:hover{background:#005348}
@@ -135,6 +137,33 @@ dialog .box{box-shadow:none}
 pre{white-space:pre-wrap;font:14px/1.6 var(--mono);background:#f4f7f6;padding:15px;border-radius:9px;word-break:break-word}
 .line{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .line .mono{min-width:23px;color:#5b7d80}
+summary{cursor:pointer;font-size:14px;font-weight:650;color:var(--teal)}
+summary:focus-visible{outline:2px solid #4199bd;outline-offset:3px}
+.line.focused{background:#fff4da;border-radius:5px}
+.origin{padding:12px 0}
+.topic{display:grid;gap:8px;margin:-4px 0 18px}
+.topic .tag{font-size:13px;max-width:100%;min-height:27px;border:0}
+.topic button:hover{background:#c8e7dc}
+.topic .kicker{min-width:100px}
+.topic .tag svg{width:13px;height:13px}
+.ref{font:600 12px var(--mono);padding:0;color:var(--teal);border:none;min-height:23px;background:transparent;display:inline-flex;gap:5px}
+.ref:hover{text-decoration:underline}
+.brief{display:grid;gap:15px}
+.brief h3{font-size:14px}
+.excerpt,.excerpt+.excerpt{font-size:14px;margin-top:4px}
+.excerpt .fine{font-size:12px}
+.timeline{border-left:2px solid #cce1da;margin-left:5px;padding-left:15px}
+.timeline .excerpt{position:relative;margin:14px 0 7px}
+.timeline .excerpt::before{content:'';position:absolute;top:8px;left:-20px;width:8px;height:8px;border-radius:50%;background:#188771}
+.filters{display:grid;grid-template-columns:1.7fr 1fr 1fr;gap:14px;align-items:end}
+.filters label{display:grid;gap:6px}
+.filters select{height:45px}
+.profiles{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));align-items:start}
+.profile{padding:var(--pad)}
+.profile h2{font-size:19px}
+.profile .excerpt{border-top:1px solid var(--line);padding-top:9px;margin-top:12px}
+.profile details{padding-top:13px;border-top:1px solid var(--line)}
+.profile details[open]{max-height:320px;overflow:auto}
 #alert{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:13px 18px;background:#153d45;color:white;border-radius:11px;font-size:14px;max-width:min(570px,92%);box-shadow:0 5px 25px #15272b2e;z-index:5}
 #alert:empty,.hidden{display:none}
 .err{color:var(--rust);margin-top:10px;font-size:14px}
@@ -147,6 +176,11 @@ body[aria-busy=true] button{cursor:progress;opacity:.72}
 @media(max-width:760px){:root{--pad:18px;--gap:14px}.wrap{width:calc(100% - 32px)}.dash{grid-template-columns:100%}.head h1{font-size:29px}.head .actions{width:100%}.head .actions button,.head .actions a{flex:auto}.rightbar .sublabel{display:none}nav button{flex:auto;min-height:36px}.navN{font-size:11px}.title{padding-top:16px;padding-bottom:16px}.listing{max-height:50dvh}nav{justify-content:space-between}.line{font-size:14px}.bar .brand{font-size:21px}button,a.btn{font-size:13px}input,textarea{font-size:16px}dialog{max-height:90dvh}.head .lead{width:100%}.head{gap:14px}.head .lead>p{font-size:14px}.chip{font-size:12px}.diff{font-size:13px}.chat{max-height:52dvh}.rightbar{gap:4px}.actionbar button{flex:auto}}
 @media(max-width:600px){.rightbar .tag+button+button{display:none}nav button svg{display:none}.bar nav{gap:2px!important}nav button{padding:8px 5px;gap:5px}.bar .top-label{display:none}.navN{padding:1px 4px;min-width:16px;line-height:16px}.title .mono{font-size:12px}}
 @media(max-width:349px){.bar .rightbar .tag{display:none}}@media(max-width:405px){.bar .rightbar .tag{padding:4px 6px;font-size:11px}.rightbar .square{width:28px}.wrap{width:calc(100% - 24px)}.head h1{font-size:26px}.bar .brand{font-size:19px}.ranked{gap:8px}.ranked .last{min-width:0}.person{display:none}nav button{font-size:12px;padding:8px 4px}.head .actions button{padding:9px 8px}.chip{font-size:12px}#lang{font-size:12px;padding:6px 8px}.actionbar{gap:7px}button{padding:8px 9px}:root{--pad:15px}.head h1{letter-spacing:-.55px}.actionbar button{font-size:13px}}
+@media(max-width:1190px){.bar{gap:10px}nav button{padding:8px 6px;font-size:13px}.top-label{max-width:93px}}
+@media(min-width:941px) and (max-width:1050px){.bar nav button svg{display:none}}
+@media(max-width:760px){.filters{grid-template-columns:1fr 1fr}.filters label:first-child{grid-column:1/-1}.topic .kicker{min-width:0}.filters select{font-size:14px}}
+@media(max-width:600px){.bar nav{flex-wrap:wrap}.bar nav button{padding:7px 5px;font-size:13px;min-height:34px}.topic .kicker{font-size:10px}.topic .tag{font-size:12px}.bar .rightbar .tag{display:none}}
+@media(max-width:405px){#lang{padding:2px}#lang button{padding:3px 6px;font-size:12px}.bar nav button{font-size:12px;padding:7px 3px}}
 </style>
 </head>
 <body>
@@ -196,6 +230,8 @@ const icon=n=>'<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBo
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 let zh=false, view='desk', key='', reviewKey='', model=null, busy=false, timer;
 const chat=new Map(), notes=new Map();
+const directory={q:'',system:'',market:''};
+let wikiQuery='';
 const t=(en,cn)=>zh?cn:en, lang=()=>zh?'zh':'en';
 const fmt=v=>esc(v??'');
 const tickets=()=>model.tickets||[], drafts=()=>model.drafts||[], wiki=()=>model.wiki||[];
@@ -242,10 +278,23 @@ function keys(list){
 function hours(h){
  return typeof h==='number'&&Number.isFinite(h)? h>0&&h<1 ? Math.max(1,Math.round(h*60))+t(' min',' 分钟') : +h.toFixed(1)+t(' h',' 小时'):'—';
 }
-function source(id){
- const r=ticket(id);
+function citation(id,line){
+ const label=fmt(id)+(line?' · L'+fmt(line):'');
+ return ticket(id)?btn('source',label,'ref','',id,t('See original ticket','查看原工单')).replace('<button','<button data-line="'+fmt(line)+'"'):'<span class="mono">'+label+'</span>';
+}
+function original(row){
+ return row?.original?{...row,...row.original}:row;
+}
+function source(id,line){
+ const r=original(ticket(id));
  if(!r){alertUser(t('Source is outside this snapshot.','当前快照中无此来源。'),true);return}
- const ev=r.evidence||[];
+ const ev=(r.evidence||[]).map(e=>e.original?{...e,text:e.original}:e);
+ for(const field of ['thread','cause','resolution','verification']){
+  for(const part of r.investigation?.[field]||[]){
+   if(part.line&&!ev.some(e=>String(e.line)===String(part.line)))ev.push(part);
+  }
+ }
+ ev.sort((a,b)=>Number(a.line)-Number(b.line));
  openDialog(id+' · '+t('Source ticket','工单原文'),
   '<div class="row between wrapline"><div class="row">'+status(r.status)+'<span class="fine">'+fmt(r.date)+'</span></div>'+jump(r.url)+'</div>'+
   '<h2 class="inset">'+fmt(r.title)+'</h2><p class="blurb inset plain">'+fmt(r.summary)+'</p>'+
@@ -253,9 +302,10 @@ function source(id){
     (r.handler?'<b>'+fmt(r.handler)+'</b> ':'')+
     (r.work_hours!=null?t('Total logged time ','累计登记工时 ')+hours(r.work_hours)+' ':'')+
     (r.elapsed_hours!=null?t(' • Time to resolution ',' • 解决用时 ')+hours(r.elapsed_hours):'')+'</div></div>':'')+
-  (ev.length?'<div class="inset after kicker">'+t('Saved excerpts','已保存的摘录')+'</div>'+ev.map(e=>'<div class="line"><span class="mono">'+fmt(e.line||'·')+'</span><span class="plain">'+fmt(e.text)+'</span></div>').join(''):'')+
+  (ev.length?'<div class="inset after kicker">'+t('Saved excerpts','已保存的摘录')+'</div>'+ev.map(e=>'<div '+(line&&String(e.line)===String(line)?'id="sourceLine" class="line focused"':'class="line"')+'><span class="mono">'+fmt(e.line||'·')+'</span><span class="plain">'+fmt(e.text)+'</span></div>').join(''):'')+
   '<p class="fine inset">'+t('Line numbers refer to the saved ticket text. Check Jira for later edits.','行号对应已保存的工单文本。最新修改请查 Jira。')+'</p>'+
   '<div class="actionbar">'+btn('close',t('Close','关闭'))+btn('desk-key',t('View in desk','在工作台查看'),'primary','desk',id)+'</div>');
+ if(line)$('sourceLine')?.scrollIntoView({block:'center'});
 }
 function pick(type){
  const selecting=type==='ticket', arr=selecting?tickets():drafts();
@@ -264,7 +314,7 @@ function pick(type){
  const search=$('filter'); search.focus();
  function draw(){
   const term=search.value.toLowerCase().trim();
-  const matches=arr.filter(r=>[r.key,r.title,r.status].join(' ').toLowerCase().includes(term));
+  const matches=arr.filter(r=>[r.key,r.title,r.original?.title,r.status,...(r.jira_labels||[]),...(r.labels||[]).map(l=>l.name)].join(' ').toLowerCase().includes(term));
   $('results').innerHTML=matches.slice(0,150).map(r=>btn(selecting?'desk-key':'review-key',
     '<span class="flex"><span class="mono">'+fmt(r.key)+'</span><strong>'+fmt(r.title)+'</strong></span>'+status(r.status),'linkrow','',r.key)).join('')||
     empty(t('No results.','没有匹配结果。'));
@@ -283,7 +333,7 @@ function bubbles(list){
 }
 function guidance(r){
  const steps=zh&&r.steps_zh?.length?r.steps_zh:r.steps||[], guide=r.guidance||[];
- const actions=[t('What should I check first?','优先查什么？'),t('Show similar tickets','查看相似工单'),t('Who handled these?','建议指派给谁？')];
+ const actions=[t('What should I check first?','优先查什么？'),t('Show similar tickets','查看相似工单'),t('Who handled these?','建议指派给谁？'),t('Who is the pricer?','定价人是谁？')];
  return panel(t('Investigation guide','排查指引'),'spark',
   '<div class="pad">'+(steps.length?'<ol class="steps">'+steps.map((s,i)=>'<li><span class="num">'+(i+1)+'</span><span>'+fmt(s)+'</span></li>').join('')+'</ol>':
     '<div class="muted">'+t('No recommended checks yet. Compare the available evidence below.','暂无排查建议，请对比已有依据。')+'</div>')+
@@ -292,10 +342,52 @@ function guidance(r){
     btn('wiki-key',t('View guidance','查看指引'),'action','link',g.key)+'</div></div>').join(''):'')+
   '<hr><div class="row between wrapline"><h3>'+t('Ask CaseRelay','向 CaseRelay 提问')+'</h3>'+btn('prompt',t('Copy agent prompt','复制提问内容'),'action','doc',r.key)+'</div>'+
   '<div id="chat" class="chat" aria-live="polite">'+bubbles(chat.get(r.key)||[])+'</div>'+
-  '<div class="trail">'+actions.map(q=>btn('ask',q,'chip','',q)).join('')+'</div>'+
+  '<div class="trail">'+actions.map(q=>btn('ask',q,'chip','',q)).join('')+btn('pricers',t('Pricer directory','定价人名录'),'chip','person')+'</div>'+
   questionForm('question',t('Ask about this ticket…','输入工单相关问题…'))+
   '<p class="fine inset">'+t('Local answers use matching rules. Copy the prompt to discuss the evidence with an approved AI agent.','本地回答基于规则匹配。可复制提示词，与获准使用的 AI 智能体讨论依据。')+'</p></div>',
   btn('source',t('Source','原文'),'small','eye',r.key));
+}
+function translationNote(row){
+ const notes={unavailable:t('Translation unavailable. Showing the source wording.','暂无译文，当前显示原文。'),mixed:t('Some fields remain in the original language.','部分字段保留原文。'),translated:t('Translated view. Check the original before acting.','当前显示译文，操作前请核对原文。')};
+ return Object.hasOwn(notes,row.translation)?'<span class="fine">'+notes[row.translation]+'</span>':'';
+}
+function labelRows(r){
+ const existing=r.jira_labels||[], suggested=r.labels||[];
+ if(!existing.length&&!suggested.length)return '';
+ return '<div class="topic">'+
+  (existing.length?'<div class="row wrapline"><span class="kicker muted">'+t('Jira labels','Jira 标签')+'</span>'+existing.map(l=>tag(l,'gray')).join('')+'</div>':'')+
+  (suggested.length?'<div class="row wrapline"><span class="kicker">'+t('Local suggestions','本地建议标签')+'</span>'+
+    suggested.map((l,i)=>btn('label-info',fmt(l.name),'tag','spark',i,l.name+' · '+l.reason)).join('')+
+    '<span class="fine">'+t('Generated automatically. Jira stays unchanged.','自动生成，不写入 Jira。')+'</span></div>':'')+'</div>';
+}
+function labelInfo(r,i){
+ const l=r.labels?.[i];if(!l)return;
+ openDialog(l.name,'<div class="row wrapline after">'+tag(t('Local suggestion','本地建议'),'','spark')+
+  '<span class="fine">'+t('Jira stays unchanged.','不写入 Jira。')+'</span></div><p class="plain">'+fmt(l.reason)+'</p>'+
+  (l.source?'<p class="fine inset">'+t('Evidence','依据')+' · '+fmt(l.source)+'</p>':'')+
+  '<div class="actionbar">'+btn('source',t('Check original ticket','核对原工单'),'','eye',ticket(l.source)?l.source:r.key)+'</div>');
+}
+function excerpt(id,e){
+ return '<div class="excerpt"><div class="row wrapline">'+citation(id,e.line)+
+  '<span class="fine">'+fmt(e.date)+'</span></div><p class="plain">'+fmt(e.text)+'</p></div>';
+}
+function investigation(r){
+ const inv=r.investigation;
+ if(!inv)return '';
+ const groups=[['cause',t('Cause','原因')],['resolution',t('Resolution','解决方案')],['verification',t('Verification','验证')]];
+ const thread=[...(inv.thread||[])].sort((a,b)=>{
+  const start=Date.parse(a.date),end=Date.parse(b.date);
+  return (Number.isFinite(start)?start:Infinity)-(Number.isFinite(end)?end:Infinity)||Number(a.line)-Number(b.line);
+ });
+ const coverage={disabled:t('Comment import is disabled.','未启用评论导入。'),partial:t('Only part of the comment history is available.','仅有部分历史评论。'),selected:t('Showing selected comments only.','仅显示选取的评论。'),empty:t('No comments in this snapshot.','此快照没有评论。')};
+ const found=groups.some(([field])=>inv[field]?.length);
+ const facts=found?groups.map(([field,label])=>'<div><h3>'+label+'</h3>'+
+  ((inv[field]||[]).map(e=>excerpt(r.key,e)).join('')||'<span class="fine">'+t('No matching evidence.','暂无相应依据。')+'</span>')+'</div>').join(''):
+  '<p class="muted">'+t('No cause, resolution or verification identified in the saved records.','已保存的记录尚未显示原因、解决方案或验证结果。')+'</p>';
+ return panel(t('Investigation record','排查记录'),'doc','<div class="pad brief">'+facts+'</div>'+
+   '<div class="sub">'+(thread.length?'<details id="comments"><summary>'+t('Comment history','评论时间线')+' · '+thread.length+'</summary>'+
+   '<div class="timeline">'+thread.map(e=>excerpt(r.key,e)).join('')+'</div></details>':'')+
+   '<span class="fine">'+(Object.hasOwn(coverage,inv.coverage)?coverage[inv.coverage]:'')+'</span></div>',btn('source',t('Original','原文'),'small','eye',r.key));
 }
 function similar(r){
  return panel(t('Similar tickets','相似工单'),'layers',(r.similar||[]).map(m=>{
@@ -318,16 +410,16 @@ function desk(){
  const r=current();
  if(!r)return head(tag(t('Support','工单支持')),t('No tickets available','暂无工单'))+empty(t('Refresh after a complete authorized Jira sync.','完成授权 Jira 同步后请刷新。'));
  key=r.key;
- const meta='<span class="mono">'+fmt(r.key)+'</span>'+status(r.status)+'<span class="fine">'+fmt(r.date)+'</span>';
+ const meta='<span class="mono">'+fmt(r.key)+'</span>'+status(r.status)+'<span class="fine">'+fmt(r.date)+'</span>'+translationNote(r);
  const goDraft=model.reviewer&&drafts().some(d=>d.key===r.key);
  const actions=btn('pick',t('Find ticket','查找工单'),'','search','ticket')+
   (model.demo&&r.key==='OPS-143'&&r.status==='open'?btn('resolve',t('Simulate resolution','模拟解决'),'primary','check',key):
   goDraft?btn('review-key',t('View review','查看审核'),'primary','doc',key):jump(r.url));
  const dup=(r.duplicates||[]).map(m=>btn('source','<span class="icon">'+icon('layers')+'</span><span class="flex"><strong>'+t('Possible duplicate','可能重复')+' · '+fmt(m.key)+'</strong>'+
     '<span class="matched">'+fmt(m.reason||m.title)+'</span></span>'+arrow(),'linkrow dup','',m.key)).join('');
- return head(meta,r.title,actions,r.summary)+'<div class="dash"><div class="stack">'+guidance(r)+
- (r.status==='open'?people(r):'')+'</div><aside class="stack">'+dup+similar(r)+
- (r.status!=='open'?panel(t('Recorded evidence','工单依据'),'doc','<div class="pad">'+
+ return head(meta,r.title,actions,r.summary)+labelRows(r)+'<div class="dash"><div class="stack">'+guidance(r)+
+ (r.status==='open'?people(r):'')+'</div><aside class="stack">'+dup+investigation(r)+similar(r)+
+ (r.status!=='open'&&!r.investigation?panel(t('Recorded evidence','工单依据'),'doc','<div class="pad">'+
  (r.evidence||[]).map(e=>'<div class="line"><span class="mono">'+fmt(e.line||'·')+'</span><span>'+fmt(e.text)+'</span></div>').join('')+
  btn('source',t('View ticket','查看工单'),'action','link',r.key)+'</div>'):'')+'</aside></div>';
 }
@@ -358,6 +450,7 @@ function review(){
   (d.before?'<div class="diff minus"><span class="mark">−</span><span>'+changedLines(d.before,d.text)+'</span></div>':'<div class="sub fine">'+t('New article. No previous version.','新条目，暂无历史版本。')+'</div>')+
   '<div class="papers kicker">'+(d.status==='applied'?t('Applied version','已应用版本'):t('Proposed wording','建议内容'))+'</div>'+
   '<div class="diff add"><span class="mark">+</span><span>'+(d.before?changedLines(d.text,d.before):fmt(d.text))+'</span></div>'+
+  (d.preview&&d.preview!==d.text?'<details class="sub"><summary>'+t('Translation preview · approval uses the original above','翻译预览 · 审批以上方原文为准')+'</summary><p class="plain inset">'+fmt(d.preview)+'</p></details>':'')+
   '<div class="papers"><span class="fine">'+t('Sources','依据')+'</span>'+keys(d.sources||[d.key])+'</div>'+
   (issues.length?'<div class="pad" style="padding-top:0"><div class="note warn">'+icon('warn')+'<div class="plain">'+fmt(issues.join('\n'))+'</div></div></div>':''),
   active?btn('edit',t('Edit directly','直接编辑'),'small','edit'):'');
@@ -394,11 +487,50 @@ function wikiPage(){
   '<div id="articles"></div></section>';
 }
 function wikiResults(){
- const query=$('wikiSearch').value.trim().toLowerCase();
- const found=wiki().filter(x=>[x.key,x.title,x.text].join(' ').toLowerCase().includes(query));
+ wikiQuery=$('wikiSearch').value;
+ const query=wikiQuery.trim().toLowerCase();
+ const found=wiki().filter(x=>[x.key,x.title,x.text,x.original?.title,x.original?.text].join(' ').toLowerCase().includes(query));
  $('articles').innerHTML=found.map(w=>'<article class="history" data-article="'+fmt(w.key)+'"><div class="row wrapline">'+tag(t('Approved','已审核')+' · v'+w.version)+keys([w.key])+'<span class="flex"></span>'+
-  (model.reviewer&&drafts().some(d=>d.key===w.key)?btn('review-key',t('View review','查看审核'),'action','doc',w.key):'')+'</div><h2 class="inset">'+fmt(w.title)+'</h2><p class="plain blurb inset">'+fmt(w.text)+'</p></article>').join('')||
+  (model.reviewer&&drafts().some(d=>d.key===w.key)?btn('review-key',t('View review','查看审核'),'action','doc',w.key):'')+'</div><h2 class="inset">'+fmt(w.title)+'</h2>'+translationNote(w)+'<p class="plain blurb inset">'+fmt(w.text)+'</p>'+
+  (w.original?.text&&w.original.text!==w.text?'<details class="origin"><summary>'+t('Original approved wording','已批准的原文')+'</summary><p class="plain inset">'+fmt(w.original.text)+'</p></details>':'')+'</article>').join('')||
   empty(t('No approved article found.','暂无匹配的已审核条目。'));
+}
+function pricersPage(){
+ const select=(field,label,all)=>{
+  const values=[...new Set((model.pricers||[]).map(p=>p[field]).filter(Boolean))].sort();
+  if(!values.includes(directory[field]))directory[field]='';
+  return '<label>'+label+'<select id="'+field+'"><option value="">'+all+'</option>'+
+    values.map(s=>'<option value="'+fmt(s)+'">'+fmt(s)+'</option>').join('')+'</select></label>';
+ };
+ return head(tag(t('Pricing contacts','定价联系人'),'','person'),t('Pricer directory','定价人名录'),
+   key?btn('desk',t('Back to','返回')+' '+fmt(key),'','desk'):'',
+   t('Tickets identify pricing contacts separately from ticket handlers. Verify the current owner and scope with the team before routing work.','定价联系人来自工单记录，与工单处理人分开列示。分派工作前，请向团队核实现任负责人及其职责范围。'))+
+  '<section class="box pad filters">'+
+    '<label>'+t('Search','搜索')+'<span class="field">'+icon('search')+'<input type="search" id="pricerSearch" placeholder="'+t('Name, system, market or ticket','姓名、系统、市场或工单编号')+'"></span></label>'+
+    select('system',t('System','系统'),t('All systems','全部系统'))+
+    select('market',t('Market','市场'),t('All markets','全部市场'))+'</section>'+
+  '<div class="row between inset after"><span class="fine" id="pricerCount" aria-live="polite"></span>'+btn('clear-pricers',t('Clear filters','清除筛选'),'action','reset')+'</div>'+
+  '<div class="profiles" id="profiles"></div>';
+}
+function pricerResults(){
+ directory.q=$('pricerSearch').value;
+ directory.system=$('system').value;
+ directory.market=$('market').value;
+ const q=directory.q.toLowerCase().trim();
+ const all=model.pricers||[];
+ const matches=all.filter(p=>(!directory.system||directory.system===p.system)&&(!directory.market||directory.market===p.market)&&
+  [p.name,p.system,p.market,...(p.sources||[]).map(e=>e.key)].join(' ').toLowerCase().includes(q));
+ $('pricerCount').textContent=t('Matching contacts','匹配的联系人')+' · '+matches.length+' / '+all.length;
+ const states={reported:t('Reported pricer','记录为定价人'),verify:t('Needs verification','待核实'),referral:t('Referral only','仅为转介'),former:t('Former pricer','前任定价人')};
+ $('profiles').innerHTML=matches.map(p=>{
+  const sources=p.sources||[], flag=Object.hasOwn(states,p.status)?p.status:'verify';
+  return '<article class="box profile"><div class="row between wrapline"><h2>'+fmt(p.name)+'</h2>'+
+    tag(states[flag],flag==='former'?'gray':flag==='reported'?'blue':'amber')+'</div>'+
+    '<div class="row inset wrapline">'+tag(t('System','系统')+' · '+(p.system||t('Unknown','未知')),'gray')+tag(t('Market','市场')+' · '+(p.market||t('Unknown','未知')),'gray')+'</div>'+
+    '<div class="row wrapline inset fine">'+t('Last cited','最近提及')+' · '+fmt(p.last_date||'—')+'</div>'+
+    (sources.length?'<details class="inset"><summary>'+t('Ticket evidence','工单依据')+' · '+fmt(p.count??sources.length)+'</summary>'+
+      sources.map(e=>excerpt(e.key,e)).join('')+'</details>':'<p class="muted inset">'+t('No source available.','暂无来源。')+'</p>')+'</article>';
+ }).join('')||'<div class="box">'+empty(!all.length?t('No pricing contacts found in these records.','当前记录中没有定价联系人。'):t('No matching contacts. Try clearing a filter.','没有匹配的联系人，请调整筛选条件。'))+'</div>';
 }
 function history(){
  const entries=new Map();
@@ -413,14 +545,24 @@ function history(){
 function render(){
  document.documentElement.lang=lang(); document.title='CaseRelay · '+t('Support desk','工单支持');
  const pending=drafts().filter(d=>!['applied','rejected','stale'].includes(d.status)).length;
- const tabs=[['desk',t('Tickets','工单'),'desk'],['review',t('Senior review','资深审核')+(pending?' <span class="navN">'+pending+'</span>':''),'shield'],['wiki',t('Wiki','知识库'),'book'],['log',t('Daily log','每日记录'),'log']];
+ const tabs=[['desk',t('Tickets','工单'),'desk'],['review',t('Senior review','资深审核')+(pending?' <span class="navN">'+pending+'</span>':''),'shield'],['wiki',t('Wiki','知识库'),'book'],['pricers',t('Pricers','定价人'),'person'],['log',t('Daily log','每日记录'),'log']];
  if(!model.reviewer&&(view==='review'||view==='log'))view='desk';
  $('nav').innerHTML=tabs.filter(([id])=>model.reviewer||!['review','log'].includes(id)).map(([id,label,glyph])=>btn(id,label,id===view?'chosen':'',glyph)).join('');
  $('top').innerHTML=(model.demo?'<span class="tag">'+t('Offline demo','离线演示')+'</span>'+btn('reset','','square','reset','',t('Reset demo','重置演示')):'<span class="top-label">'+fmt(model.actor)+'</span>')+
-  btn('refresh','','square','refresh','',t('Refresh snapshot','刷新快照'))+btn('lang',t('中文','English'),'','','',t('Switch to Chinese','切换到英文')).replace('<button','<button id="lang"');
- $('main').innerHTML=view==='desk'?desk():view==='review'?review():view==='wiki'?wikiPage():history();
+  btn('refresh','','square','refresh','',t('Refresh snapshot','刷新快照'))+
+  '<div role="group" id="lang" aria-label="'+t('Language','语言')+'">'+
+    '<button type="button" data-act="lang" data-val="en" lang="en" aria-pressed="'+(!zh)+'">English</button>'+
+    '<button type="button" data-act="lang" data-val="zh" lang="zh" aria-pressed="'+zh+'">中文</button></div>';
+ const sameTicket=$('comments')?.dataset.ticket===key&&$('comments')?.open;
+ $('main').innerHTML=view==='desk'?desk():view==='review'?review():view==='wiki'?wikiPage():view==='pricers'?pricersPage():history();
+ if($('comments')){$('comments').dataset.ticket=key;$('comments').open=!!sameTicket}
  $('foot').innerHTML=icon('shield')+'<span>'+(model.temporary?t('Fictional cases. Changes last until the rehearsal stops. No connection to Jira.','模拟工单数据将在结束演练后清空，未连接 Jira。'):model.demo?t('Fictional cases and simulated decisions. Changes reset on reload. No connection to Jira.','虚构案例与模拟决策，重新加载页面将清空变更，未连接 Jira。'):t('Jira is read only. Last successful sync ','Jira 为只读模式。上次同步时间 ')+fmt(model.as_of))+'</span>';
- if(view==='wiki'){$('wikiSearch').oninput=wikiResults;wikiResults()}
+ if(view==='wiki'){$('wikiSearch').value=wikiQuery;$('wikiSearch').oninput=wikiResults;wikiResults()}
+ if(view==='pricers'){
+  $('pricerSearch').value=directory.q;$('pricerSearch').oninput=pricerResults;
+  for(const name of ['system','market']){$(name).value=directory[name];$(name).onchange=pricerResults}
+  pricerResults();
+ }
  for(const id of ['chat','thread'])if($(id))$(id).scrollTop=$(id).scrollHeight;
  for(const id of ['question','remarks']){
   const input=id==='remarks'?$('remarks'):$('question')?.querySelector('textarea');
@@ -450,7 +592,7 @@ async function checkForUpdates(){
  const loaded=model;
  checking=true;
  try{
-  const latest=await relay('state');
+  const latest=await relay('state',{activeKey:key,lang:lang()});
   if(loaded===model&&!busy&&versions(latest)!==versions(loaded))updateNotice();
  }catch{ /* Manual refresh reports connectivity errors without interrupting edits. */ }
  finally{checking=false}
@@ -460,8 +602,9 @@ async function send(act,p={},after){
  busy=true;document.body.setAttribute('aria-busy','true');
  try{
   const lastSnapshot=model?.as_of;
-  model=await relay(act,{...p,lang:lang()});
-  if(!model)throw Error(t('No snapshot received.','未收到快照。'));
+  const result=await relay(act,{activeKey:key,lang:lang(),...p});
+  if(!result)throw Error(t('No snapshot received.','未收到快照。'));
+  model=result;
   if($('updates'))$('updates').innerHTML='';
   if(lastSnapshot&&model.as_of!==lastSnapshot)chat.clear();
   const visible=new Set(tickets().map(x=>x.key));
@@ -492,8 +635,10 @@ function ask(question){
  });
 }
 function promptFor(r){
- const data={ticket:r.key,title:r.title,summary:r.summary,as_of:model.as_of,source:r.evidence,
-   analyst_observations:(chat.get(r.key)||[]).filter(x=>x.role==='user').slice(-4).map(x=>x.text),steps:zh&&r.steps_zh?.length?r.steps_zh:r.steps,approved:r.guidance,history:(r.similar||[]).map(match=>{const prior=ticket(match.key);return {...match,title:prior?.title,summary:prior?.summary,date:prior?.date,source:prior?.evidence?.slice(0,4)}}),possible_duplicates:r.duplicates,routing:r.handlers};
+ const raw=original(r);
+ const data={ticket:r.key,title:raw.title,summary:raw.summary,as_of:model.as_of,source:raw.evidence,
+   jira_labels:raw.jira_labels||[],local_label_suggestions:raw.labels||[],investigation:raw.investigation,
+   analyst_observations:(chat.get(r.key)||[]).filter(x=>x.role==='user').slice(-4).map(x=>x.text),steps:zh&&r.steps_zh?.length?r.steps_zh:r.steps,approved:raw.guidance,history:(r.similar||[]).map(match=>{const prior=original(ticket(match.key));return {...match,title:prior?.title,summary:prior?.summary,date:prior?.date,source:prior?.evidence?.slice(0,4)}}),possible_duplicates:r.duplicates,routing:r.handlers};
  const text=t('Use the authorized records below as evidence only. Which check should the responder do next? Distinguish verified guidance, competing explanations and possible duplicates. Cite tickets and ask for missing evidence. Keep assignment manual. Do not make changes.','仅将下方授权记录作为依据。建议下一步核查内容，区分已审核指引、不同原因及可能重复的工单。列出工单依据，指出缺失信息。仅由人工指派，不执行修改。')+'\n\n'+JSON.stringify(data,null,2);
  openDialog(t('Prompt for an approved agent','供授权智能体使用的提示词'),'<p class="fine after">'+t('Review before sharing. Use only an authorized internal workspace.','复制前请检查，仅限授权内部工作区使用。')+'</p><textarea readonly rows="12" id="copyText" aria-label="Prompt">'+fmt(text)+'</textarea><div class="actionbar">'+btn('copy',t('Copy prompt','复制提示词'),'primary','doc')+'</div>');
 }
@@ -505,15 +650,27 @@ document.addEventListener('click',async e=>{
  const button=e.target.closest('button[data-act]');if(!button||busy)return;
  const action=button.dataset.act,v=button.dataset.val,d=draft(),r=current();
  if(action==='close')return $('dialog').close();
- if(action==='lang'){zh=!zh;render();if($('updates')?.innerHTML)updateNotice();return}
+ if(action==='lang'){
+  if(v===lang()||!['en','zh'].includes(v)||$('dialog').open)return;
+  return send('state',{lang:v},()=>{
+   zh=v==='zh';render();
+   if(view==='review'&&d&&(d.key!==draft()?.key||d.rev!==draft()?.rev))alertUser(t('The proposal changed. Check the new revision before deciding.','草稿已变化。决定前请核对最新修订。'),true);
+  });
+ }
  if(action==='refresh')return send('state',{},()=>{render();alertUser(t('Snapshot refreshed.','已刷新快照。'))});
  if(action==='reset')return openDialog(t('Reset demo?','重置演示？'),'<p>'+t('This clears the current simulation, including decisions and feedback.','将清空本次演示的决定和反馈。')+'</p><div class="actionbar">'+btn('close',t('Cancel','取消'))+btn('confirm-reset',t('Reset','重置'),'primary')+'</div>');
- if(action==='confirm-reset')return send('reset',{},()=>{key='';reviewKey='';chat.clear();notes.clear();go('desk')});
- if(['desk','review','wiki','log'].includes(action))return go(action);
- if(action==='desk-key'){key=v;go('desk');return}
+ if(action==='confirm-reset')return send('reset',{},()=>{key='';reviewKey='';wikiQuery='';directory.q=directory.system=directory.market='';chat.clear();notes.clear();go('desk')});
+ if(['desk','review','wiki','pricers','log'].includes(action))return go(action);
+ if(action==='clear-pricers'){$('pricerSearch').value=$('system').value=$('market').value='';pricerResults();return}
+ if(action==='desk-key'){
+  const open=()=>{key=v;go('desk')};
+  if(model.translate_on_demand&&key!==v)return send('state',{activeKey:v},open);
+  return open();
+ }
  if(action==='review-key'){reviewKey=v;go('review');return}
- if(action==='wiki-key'){go('wiki');const article=[...document.querySelectorAll('[data-article]')].find(a=>a.dataset.article===v);if(article){article.classList.add('highlight');article.scrollIntoView({block:'nearest'})}return}
- if(action==='source')return source(v);
+ if(action==='wiki-key'){wikiQuery='';go('wiki');const article=[...document.querySelectorAll('[data-article]')].find(a=>a.dataset.article===v);if(article){article.classList.add('highlight');article.scrollIntoView({block:'nearest'})}return}
+ if(action==='source')return source(v,button.dataset.line);
+ if(action==='label-info')return labelInfo(r,+v);
  if(action==='pick')return pick(v);
  if(action==='ask')return ask(v);
  if(action==='prompt')return promptFor(r);
