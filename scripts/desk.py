@@ -15,6 +15,8 @@ import knowledge as kb
 import learning
 import localize
 import guide
+import assistant_model
+import desk_chat
 import attachments
 import relay_core
 import review
@@ -44,15 +46,16 @@ def policy(home):
     if path.is_symlink() or not path.is_file():
         raise ValueError('Choose a local desk policy file.')
     cfg=json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(cfg,dict) or set(cfg)-{'reviewers','jira_web','agents','translation'}:
+    if not isinstance(cfg,dict) or set(cfg)-{'reviewers','jira_web','agents','translation','assistant'}:
         raise ValueError('Invalid desk policy.')
     for group in ('reviewers','agents'):
         names=cfg.get(group,[])
         if not isinstance(names,list) or any(not isinstance(n,str) or not n.strip() for n in names):
             raise ValueError('List exact operating system accounts.')
     if set(cfg.get('agents',[])) & set(cfg.get('reviewers',[])):
-        raise ValueError('Keep agent and senior reviewer accounts separate.')
+        raise ValueError('Keep agent and reviewer accounts separate.')
     localize.validate(cfg.get('translation'))
+    assistant_model.validate(cfg.get('assistant'))
     if cfg.get('jira_web'):
         kb._jira_base(cfg['jira_web'])
     return cfg
@@ -79,7 +82,7 @@ def rehearsal(home,resolved=False):
         ('OPS-119','MY ERP component cost missing at release','The previous quote used a stale component mapping.',
          'Compare mappings on a refreshed quote.','Mei Lin',2)]
     cfg={'profile':'fictional', 'jira':{'kind':'datacenter','base_url':'https://jira.example.invalid',
-        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True,'include_comments':True,'include_attachments':True}}
+        'projects':['OPS'],'days':90,'max_issues':50,'include_routing':True,'include_comments':True,'include_attachments':True,'include_worklogs':True}}
     items=[]
     for n,(key,title,cause,check,name,hours) in enumerate(cases):
         day=5+n
@@ -113,6 +116,14 @@ def rehearsal(home,resolved=False):
         f['priority']={'name':'High' if item['key'] in ('OPS-143','OPS-125') else 'Medium'}
         f['issuetype']={'name':'Incident'}
         f['status']['name']='Resolved' if f['status']['statusCategory']['key']=='done' else 'Open'
+        if item['key']=='OPS-144':
+            f.update(created='2026-06-16T07:00:00Z', updated='2026-06-16T12:00:00Z',
+                     assignee={'accountId':'demo-person-A','displayName':'Alex Tan'},
+                     worklog={'startAt':0,'total':0,'worklogs':[]})
+            f['status']['name']='Assigned'
+        if item['key']=='OPS-143' and not resolved:
+            f.update(assignee=None,worklog={'startAt':0,'total':1,
+                     'worklogs':[{'created':'2026-06-20T11:25:00Z'}]})
         f['attachment']=[]
         if item['key']!='OPS-143':
             continue
@@ -141,6 +152,7 @@ class Desk:
         self.demo=demo
         self.senior=senior
         self.file_refresh=file_refresh
+        self.previews={}
         self.actor='Demo reviewer' if demo else review.account()
 
     def call(self, action, payload):
@@ -167,11 +179,37 @@ class Desk:
                 raise ValueError('Cannot reset this profile.')
             for name in (learning.DB,relay_core.DATABASE,'CaseRelay.html'):
                 (self.home/name).unlink(missing_ok=True)
+            self.previews.clear()
             rehearsal(self.home)
             action='state'
-        if action not in {'state','ask','feedback','edit','revise','return','reject','approve','apply','reopen'}:
+        if action not in {'state','ask','ask_wiki','feedback','edit','revise','return','reject','approve','apply','reopen',
+                          'submit_item','respond_item','preview_edit','model_edit'}:
             raise ValueError('Action unavailable. Jira actions remain manual.')
-        state=learning.dispatch(self.home,self.actor,self.senior,action,payload,base_url(self.home,cfg))
+        config=cfg.get('assistant')
+        if action in ('respond_item','preview_edit','model_edit') and not self.senior:
+            raise ValueError('Reviewer access required.')
+        if action=='model_edit':
+            preview=self.previews.pop(payload.get('token',''),None)
+            if not preview or payload.get('rev')!=preview['rev'] or payload.get('key')!=preview['key']:
+                raise ValueError('Generate a new preview for the current revision.')
+            payload=dict(payload,text=preview['text'],prompt=preview['prompt'],origin=preview.get('origin'))
+        suggestion=desk_chat.incoming(self.home,self.actor,config,payload) if action=='submit_item' else None
+        op='state' if action in ('ask_wiki','preview_edit') else action
+        state=learning.dispatch(self.home,self.actor,self.senior,op,payload,base_url(self.home,cfg),suggestion=suggestion)
+        state['assistant_enabled']=bool(config)
+        if action=='preview_edit':
+            change=desk_chat.preview(config,state,payload)
+            if change['text']:
+                token=secrets.token_urlsafe(16)
+                if len(self.previews)>=8:
+                    self.previews.pop(next(iter(self.previews)))
+                if 'id' in payload:
+                    change['origin']=dict(id=payload['id'],rev=payload.get('item_rev'))
+                self.previews[token]=change
+                change=dict(change,token=token)
+            state['preview']=change
+        if action in ('ask','ask_wiki'):
+            desk_chat.answer(config,state,payload,action=='ask_wiki')
         for row in state['tickets']:
             row['can_read_files']=bool(self.file_refresh and row.get('attachments_enabled') and not self.demo)
         state['demo']=self.demo
@@ -181,11 +219,11 @@ class Desk:
         lang=payload['lang']
         focus=payload.get('key') or payload.get('activeKey','')
         result=localize.render(state,lang,focus,cfg.get('translation'))
-        if action=='ask':
+        if action=='ask' and result.get('engine')!='model':
             question=payload.get('text','')
             if attachments.QUESTION.search(question):
                 result['answer']=attachments.answer(result['tickets'],focus,question,lang) or result['answer']
-            elif not re.search(r'(?i)source|original|cite|evidence|原文|出处|来源|证据',question):
+            elif not desk_chat.SOURCES.search(question) and not desk_chat.WIKI.search(question):
                 result['answer']=guide.investigation_answer(result['tickets'],focus,question,lang) or result['answer']
         return result
 
@@ -321,9 +359,9 @@ def main():
         if args.command=='serve':
             if args.review:
                 if review.account() not in policy(root).get('reviewers',[]):
-                    raise ValueError('This OS account is not registered as a senior reviewer.')
-                if not sys.stdin.isatty() or input('Open a private senior review session? Type REVIEW: ')!='REVIEW':
-                    raise ValueError('Senior review cancelled.')
+                    raise ValueError('This OS account is not registered as a reviewer.')
+                if not sys.stdin.isatty() or input('Open a private review session? Type REVIEW: ')!='REVIEW':
+                    raise ValueError('Review cancelled.')
             read=None
             if args.live_files:
                 import caserelay

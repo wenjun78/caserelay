@@ -227,8 +227,8 @@ def _steps(ticket, guidance, lang, leads=()):
         key = ticket['similar'][0]['key']
         steps.append(t(f'Use {key} as a lead only. Check which observation would rule out its explanation here.',
                        f'{key} 仅供参考。找出能排除该历史原因的证据。'))
-    steps.append(t('Record the outcome of the check. If the evidence conflicts, request a senior review before recommending a change.',
-                   '记录验证结果。若证据冲突，请先交高级工程师审核，再提出修改建议。'))
+    steps.append(t('Record the outcome of the check. If the evidence conflicts, request a review before recommending a change.',
+                   '记录验证结果。若证据冲突，请先提交审核，再提出修改建议。'))
     return steps
 
 

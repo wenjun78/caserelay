@@ -24,6 +24,15 @@ scripts/tests/test_investigation.py
 scripts/tests/test_localize.py
 scripts/tests/test_tagging.py
 scripts/tests/test_pricers.py
+references/assistant.md
+references/daily.md
+scripts/assistant_model.py
+scripts/desk_chat.py
+scripts/feedback_queue.py
+scripts/tests/test_feedback_queue.py
+scripts/tests/test_revisions.py
+scripts/tests/test_assistant_model.py
+scripts/tests/test_daily.py
 references/workspace.html
 references/desk-demo.html
 scripts/desk.py

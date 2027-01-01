@@ -110,6 +110,9 @@ def summarize(row, track_evidence=False):
         focus.update(investigation=details, jira_labels=row['jira_labels'])
         for name in ('priority','status_name','issue_type','assignee'):
             focus[name]=row.get(name,'')
+        for name in ('unassigned', 'worklog'):
+            if name in row:
+                focus[name] = row[name]
         if 'attachments' in row:
             focus['attachments_enabled']=True
             focus['reader_version']=row.get('reader_version')

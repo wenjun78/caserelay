@@ -10,6 +10,7 @@ import sqlite3
 import editor
 import attachments
 import guide
+import feedback_queue
 import pricers
 import tagging
 import knowledge as kb
@@ -57,6 +58,13 @@ def transaction(home, change=False, initialize=False):
             db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at TEXT, actor TEXT, key TEXT, event TEXT, reason TEXT, rev INTEGER)')
             db.execute('CREATE TABLE IF NOT EXISTS editions (key TEXT, version INTEGER, body TEXT, PRIMARY KEY (key,version))')
             db.execute('CREATE TABLE IF NOT EXISTS serial (id INTEGER PRIMARY KEY AUTOINCREMENT)')
+        if change and not has_revisions(db):
+            # A read-only session can open older profiles without migrating them.
+            # The first successful write preserves the last known draft and each
+            # published edition before changing anything, in the same transaction.
+            db.execute('CREATE TABLE draft_revisions (key TEXT, rev INTEGER, body TEXT NOT NULL, PRIMARY KEY (key,rev))')
+            for key,entry in legacy_revisions(db,records(db)):
+                save_revision(db,key,entry)
         yield db
 
 
@@ -78,6 +86,54 @@ def put(db,key,entry):
 
 def records(db):
     return {k:json.loads(body) for k,body in db.execute('SELECT key,body FROM cases ORDER BY key')}
+
+
+def has_revisions(db):
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='draft_revisions'").fetchone())
+
+
+def legacy_revisions(db,rows):
+    """Only surviving text is recoverable. Never invent an earlier edit or its author."""
+    published={}
+    for key,rev,actor,at in db.execute("SELECT key,rev,actor,at FROM events WHERE event='apply' ORDER BY id"):
+        published.setdefault(key,[]).append((rev,actor,at))
+    for key,version,body in db.execute('SELECT key,version,body FROM editions ORDER BY key,version'):
+        log=published.get(key,[])
+        if key in rows and 0<version<=len(log):
+            rev,actor,at=log[version-1]
+            yield key,dict(rev=rev,actor=actor,at=at,method='apply',version=version,
+                           text=json.loads(body)['text'])
+    for key,row in rows.items():
+        d=row['draft']
+        if d['status']!='applied' or not published.get(key):
+            yield key,dict(rev=d['rev'],actor='',at='',method='legacy',text=d['text'])
+
+
+def save_revision(db,key,entry):
+    db.execute('INSERT INTO draft_revisions VALUES(?,?,?)',(key,entry['rev'],dump(entry)))
+
+
+def snapshot_draft(db,d,actor,method):
+    # A review ID also advances for decisions, comments and rechecks. Only edits
+    # and lifecycle boundaries should appear in the text comparison picker.
+    entry=dict(rev=d['rev'],at=stamp(),actor=actor,method=method,text=d['text'])
+    if method=='apply':
+        entry['version']=d['base']+1
+    save_revision(db,d['key'],entry)
+
+
+def review_drafts(db,rows):
+    """Join snapshots for reviewers only. The bridge and analysts never receive them."""
+    drafts={key:dict(row['draft'],revisions=[]) for key,row in rows.items()}
+    if has_revisions(db):
+        stream=((k,json.loads(body)) for k,body in db.execute(
+            'SELECT key,body FROM draft_revisions ORDER BY key,rev'))
+    else:
+        stream=legacy_revisions(db,rows)
+    for key,entry in stream:
+        if key in drafts:
+            drafts[key]['revisions'].append(entry)
+    return list(drafts.values())
 
 
 def tickets_from(view, jira_base=None):
@@ -108,8 +164,9 @@ def tickets_from(view, jira_base=None):
                status=c['basis'],date=c['date'],url=base+'/browse/'+key if base else '',
                similar=similar,duplicates=c.get('duplicates',[]),handlers=c.get('handlers',[]),
                evidence=sorted(evidence.get(key,[]),key=lambda x:x['line']))
+        t['created']=c['received']
         t['updated']=c.get('changed',c['date'])
-        for name in ('priority','status_name','assignee','issue_type','attachments','attachments_enabled',
+        for name in ('worklog','unassigned','priority','status_name','assignee','issue_type','attachments','attachments_enabled',
                      'investigation','jira_labels','handler','work_hours','elapsed_hours','excluded_resolution','evidence_digest'):
             if name in c:
                 t[name]=c[name]
@@ -327,9 +384,10 @@ def make_draft(db,ticket,sources,old=None):
     check_draft(draft,text,sources,comparisons_for(ticket,sources,draft['text']))
     draft['status']='held' if draft['issues'] else 'pending'
     row=dict(source=_source(ticket),original=text,draft=draft,page=page,suspended=bool(page))
+    snapshot_draft(db,draft,'CaseRelay','refresh' if old else 'drafted')
     event(db,'CaseRelay',key,'updated draft' if old else 'drafted',
           'Source changed. Prior approval does not carry forward.' if old else
-          'Resolved Jira ticket. Senior review required.',draft['rev'])
+          'Resolved Jira ticket. Review required.',draft['rev'])
     row['dependencies']={k:_source(sources[k]) for k in draft['sources'][1:]}
     return row
 
@@ -361,6 +419,7 @@ def refresh(home, view, stats, publish):
     tickets=tickets_from(view)
     selected={t['key']:t for t in tickets if t['status']=='resolved' and not t.get('excluded_resolution')}
     with transaction(home,True,True) as db:
+        feedback_queue.prune(db, {t["key"] for t in tickets})
         old=records(db)
         gone=old.keys()-selected.keys()
         # Withdraw dependent articles as well. Do not keep secondary copies of
@@ -369,7 +428,7 @@ def refresh(home, view, stats, publish):
             if any(k not in selected for k in entry.get('dependencies',{})):
                 gone.add(key)
         for key in gone:
-            for table in ('cases','editions','events'):
+            for table in ('cases','editions','events','draft_revisions'):
                 db.execute('DELETE FROM '+table+' WHERE key=?',(key,))
             del old[key]
         if gone:
@@ -426,6 +485,7 @@ def apply_action(db, row, ticket, actor, action, p, sources):
         raise ValueError('A new review is required.')
     lang=p.get('lang','en')
     why=clean(p.get('reason'),300) if action in DECISIONS else ''
+    prior_text=d['text']
     if action=='reopen':
         if d['status'] not in ('applied','rejected'):
             raise ValueError('This proposal is already open.')
@@ -436,8 +496,8 @@ def apply_action(db, row, ticket, actor, action, p, sources):
         check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
         if d['revalidate'] and not d['issues']:
             d['status']='pending'
-    elif action in ('feedback','revise','edit','agent_reply','agent_revision'):
-        message=clean(p.get('text'),MAX_TEXT if action in ('edit','agent_revision') else 1000)
+    elif action in ('feedback','revise','edit','model_edit','agent_reply','agent_revision'):
+        message=clean(p.get('text'),MAX_TEXT if action in ('edit','model_edit','agent_revision') else 1000)
         changed=False
         if action in ('agent_reply','agent_revision'):
             reply=message if action=='agent_reply' else 'Agent proposed new wording. Please review the complete change.'
@@ -445,7 +505,9 @@ def apply_action(db, row, ticket, actor, action, p, sources):
                 changed=d['text']!=message
                 d['text']=message
         else:
-            d['messages'].append(dict(role='senior',text=message,actor=actor,at=stamp()))
+            if action!='edit':
+                note=clean(p.get('prompt','Model suggestion'),1000) if action=='model_edit' else message
+                d['messages'].append(dict(role='senior',text=note,actor=actor,at=stamp()))
             if action=='feedback':
                 reply=guide.discuss(d,ticket,message,lang)
             elif action=='revise':
@@ -455,7 +517,10 @@ def apply_action(db, row, ticket, actor, action, p, sources):
             else:
                 changed=d['text']!=message
                 d['text']=message
-                reply='已保存手动修改，请再次审核。' if lang=='zh' else 'Manual revision saved. Review it again before approval.'
+                if action=='model_edit':
+                    reply='已将模型建议保存为草稿，请重新审核。' if lang=='zh' else 'Model suggestion saved as a draft. Review the changes before approval.'
+                else:
+                    reply='已保存手动修改，请再次审核。' if lang=='zh' else 'Manual revision saved. Review it again before approval.'
         d['messages'].append(dict(role='agent',text=reply,at=stamp()))
         check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
         if d['issues']:
@@ -490,19 +555,21 @@ def apply_action(db, row, ticket, actor, action, p, sources):
         row.pop('approval',None)
     row.setdefault('dependencies',{}).update({k:_source(sources[k]) for k in d['sources'][1:]})
     d['rev']=next_revision(db)
+    if prior_text!=d['text'] or action in ('reopen','apply'):
+        snapshot_draft(db,d,actor,action)
     put(db,key,row)
     event(db,actor,key,action,why,d['rev'])
 
 
-def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agent=False):
+def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agent=False,*,suggestion=None):
     """Return one coherent desk view, no senior notes in the analyst channel."""
     p=payload or {}
     change=action not in ('state','ask','brief','history','inbox')
     if action in ('agent_reply','agent_revision'):
         if not agent:
             raise ValueError('Agent responses require the local prompt bridge.')
-    elif change and (not reviewer or agent):
-        raise ValueError('Senior reviewer access required. Assignment stays manual in Jira.')
+    elif change and (agent or (not reviewer and action!='submit_item')):
+        raise ValueError('Reviewer access required. Assignment stays manual in Jira.')
     with transaction(home,change) as db:
         meta=db.execute('SELECT snapshot,as_of FROM meta WHERE id=1').fetchone()
         view=kb.load_index(Path(home)/'CaseRelay.html')
@@ -523,12 +590,20 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
                     for d in sorted((row['draft'] for row in rows.values()),key=lambda x:-x['rev'])
                     if d['status'] in ('pending','returned','held')]
         key=p.get('key','')
-        if action!='state' and key not in by_key:
+        feedback_change=action in ('submit_item','respond_item')
+        if action!='state' and not feedback_change and key not in by_key:
             raise ValueError('Select a ticket in the current snapshot.')
-        if change:
+        if feedback_change:
+            item_id=feedback_queue.change(db,actor,action,p,by_key,meta[1],suggestion)
+        elif change:
             if key not in rows:
                 raise ValueError('No open wiki proposal for this ticket.')
             sources={k:t for k,t in by_key.items() if t['status']=='resolved' and not t.get('excluded_resolution')}
+            if action=='model_edit' and p.get('origin'):
+                origin=p['origin']
+                if not any(f['id']==origin['id'] and f['key']==key and f['rev']==origin['rev']
+                           and f['status'] in ('new','planned') for f in feedback_queue.visible(db,actor,True)):
+                    raise ValueError('Feedback changed. Read the latest reply and request a new preview.')
             apply_action(db,rows[key],by_key[key],actor,action,p,sources)
         wiki=active(rows)
         if action=='history':
@@ -556,7 +631,7 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
             if (reviewer or agent) and key in rows:
                 result['proposal']=rows[key]['draft']
             return result
-        drafts=[r['draft'] for r in rows.values()] if reviewer else []
+        drafts=review_drafts(db,rows) if reviewer and not agent else []
         drafts.sort(key=lambda x:(x['status'] in ('applied','rejected'),-x['rev']))
         log=[]
         if reviewer:
@@ -564,6 +639,10 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
                 log.append(dict(zip(('at','actor','key','event','reason','rev'),r)))
         state=dict(demo=False,actor=actor,reviewer=reviewer,as_of=meta[1],tickets=tickets,
                    wiki=wiki,drafts=drafts,log=log,pricers=directory)
+        if not agent:
+            state['submissions']=feedback_queue.visible(db,actor,reviewer)
+        if feedback_change:
+            state['item_id']=item_id
         if action=='ask':
             text=clean(p.get('text'),1500)
             lang=p.get('lang','en')

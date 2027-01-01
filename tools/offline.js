@@ -123,6 +123,13 @@ const relay = (() => {
       assignee:r.handler||(i===1?'Alex Tan':''),status_name:i===0?'Open':i===1?'In Progress':'Resolved',
       attachments_enabled:true,can_read_files:false,attachments:[]
     }));
+    for(const r of tickets)r.created=r.date+'T07:00:00Z';
+    Object.assign(tickets[0],{unassigned:true,worklog:{coverage:'complete',last_day:'2026-06-20'}});
+    Object.assign(tickets[1],{status_name:'Assigned',date:'2026-06-16',created:'2026-06-16T07:00:00Z',
+      updated:'2026-06-16T12:00:00Z',worklog:{coverage:'complete',last_day:null}});
+    for(const line of [...tickets[1].investigation.thread,...tickets[1].evidence]){
+      if(line.date)line.date=tickets[1].date+line.date.slice(10);
+    }
     tickets[0].attachments=[
       file(41,'quote-screen.png',19616,'Image',[
         ['OCR 1','Quote Q-4821    Component C-018'],['OCR 2','Standalone cost    Blank'],['OCR 3','Parent total    124.00 MYR']]),
@@ -167,7 +174,7 @@ const relay = (() => {
     setupList(tickets);
     const prior=tickets[2];
     const wiki=[{key:prior.key,title:prior.title,version:1,text:prior.evidence[3].text}];
-    data={demo:true,reviewer:true,actor:'Demo reviewer',as_of:'2026-06-20T11:30:00Z',tickets,wiki,pricers,drafts:[],log:[{at:'2026-06-12T09:00:00Z',actor:'Demo reviewer',key:'OPS-125',event:'applied',reason:'Confirmed the parent mapping.'}]};
+    data={submissions:[],demo:true,reviewer:true,actor:'Demo reviewer',as_of:'2026-06-20T11:30:00Z',tickets,wiki,pricers,drafts:[],log:[{at:'2026-06-12T09:00:00Z',actor:'Demo reviewer',key:'OPS-125',event:'applied',reason:'Confirmed the parent mapping.'}]};
   }
   start();
   return async (action,p={}) => {
@@ -176,8 +183,37 @@ const relay = (() => {
     const zh=p.lang==='zh',text=(p.text||'').trim(),why=(p.reason||'').trim();
     const bi=(en,cn)=>zh?cn:en;
     const log=(event,reason,actor=data.actor)=>data.log.unshift({at:new Date().toISOString(),actor,key:p.key,event,reason});
-    let answer;
-    if(action==='ask'){
+    const oldText=d?.text,now=new Date().toISOString();
+    let answer,sources=[],item_id;
+    if(action==='submit_item'){
+      if(!text||text.length>1500||(p.key&&!t))throw Error(bi('Check the feedback details.','请检查反馈内容。'));
+      item_id=data.submissions.length+1;
+      const suggestion=/source|citation|来源|引用/i.test(text)?
+        bi('Open the cited article and confirm its version and source ticket. Repeat the question after correcting the link.','核对知识条目版本及原工单。修复链接后再次提问。'):
+        p.category==='article'?bi('Compare the new condition with the release manifest and the original verification. Check a case where it does not apply.','根据发布清单和原始验证记录核对新条件。检查不适用的反例。'):
+        bi('Reproduce the issue on a fictional ticket. Record the expected result and verify the change before rollout.','使用模拟工单复现，记录预期结果，在发布前验证修改。');
+      data.submissions.unshift({id:item_id,rev:1,actor:data.actor,key:p.key,version:p.version,category:p.category,text,created:now,
+        status:'new',replies:[],suggestion,engine:'checklist'});
+      log('feedback received','F-'+item_id);
+    }else if(action==='respond_item'){
+      const f=data.submissions.find(x=>x.id===p.id);
+      if(!f||f.rev!==p.rev||!why||!['new','planned','done','declined'].includes(p.status))throw Error('Check the latest feedback.');
+      f.replies.push({text:why,status:p.status,at:now});f.status=p.status;f.rev++;item_id=f.id;
+      log('feedback '+p.status,'F-'+f.id);data.log[0].key=f.key;
+    }else if(action==='ask_wiki'){
+      const match=q=>{
+       const ids=q.toUpperCase().match(/OPS-\d+/g);
+       const terms=(q.toLowerCase().match(/[a-z0-9]{3,}|组件|报价|上级|成本|发布|导入|核对/g)||[]).filter(x=>!['the','what','how','was','and','wiki','with','you','that','did','for','this'].includes(x));
+       return data.wiki.filter(w=>{
+        const s=[w.text,w.title,translated(w.title,true),translated(w.text,true)].join(' ').toLowerCase();
+        return ids?ids.includes(w.key):terms.some(x=>s.includes(x));
+       });
+      };
+      const follow=/^(where is the source|source|why|what else|show the source|依据|还有呢|原文)[?？.! ]*$/i.test(text);
+      const pages=match(follow?(p.history||[]).slice(-1)[0]?.text||text:text);
+      sources=pages.map(w=>({kind:'wiki',key:w.key,version:w.version}));
+      answer=pages.map(w=>w.key+' v'+w.version+' — '+translated(w.text,zh)).join('\n\n')||bi('No published match. Try OPS-125.','未找到匹配条目。请尝试 OPS-125。');
+    }else if(action==='ask'){
       if(/\b(attachments?|attached|files?|screenshots?|images?|png|ocr|eml|emails?|pdfs?|csv|xlsx|excel|spreadsheets?|docx|pptx|zip)\b|附件|图片|截图|邮件|表格|文档/i.test(text)){
         const id=text.match(/OPS-\d+/i)?.[0]?.toUpperCase();
         answer=fileAnswer(id?data.tickets.find(x=>x.key===id):t,text,zh);
@@ -211,7 +247,7 @@ const relay = (() => {
       else if(/wiki|knowledge|approved|知识库|已审核/i.test(text))answer=localized(t,zh).guidance.map(w=>w.key+' v'+w.version+' · '+w.text).join('\n')||bi('No approved match.','暂无适用的已审核条目。');
       else answer=localized(t,zh)[zh?'steps_zh':'steps'].join('\n');
     } else if(action==='resolve'&&p.key==='OPS-143'&&t.status==='open'){
-      t.status='resolved';t.status_name='Resolved';t.assignee='Mei Lin';t.updated='2026-06-20T12:02:00Z';data.as_of=t.updated;t.handlers=[];t.duplicates=[];t.handler='Mei Lin';
+      delete t.worklog;delete t.unassigned;t.status='resolved';t.status_name='Resolved';t.assignee='Mei Lin';t.updated='2026-06-20T12:02:00Z';data.as_of=t.updated;t.handlers=[];t.duplicates=[];t.handler='Mei Lin';
       data.tickets[1].duplicates=[];data.tickets[1].similar.unshift({key:t.key,matched:['Q-4821','C-018'],differences:[]});
       for(const row of data.tickets.slice(0,2)){row.steps.shift();row.steps_zh.shift()}
       const body='Scope: MY ERP quotes\nSymptom: Component cost is blank after import.\nRoot cause: The parent assembly includes the component cost.\nResolution: Keep the parent price and avoid a second charge.\nVerification: Check release inclusion and reconcile the parent assembly total.';
@@ -221,6 +257,7 @@ const relay = (() => {
       evidence(t,'verification','Verification: Confirmed that the parent total includes C-018 exactly once.','12:02');
       t.labels.push({name:'bundled-cost',reason:'parent assembly includes',source:t.key+' L'+t.investigation.cause[0].line});
       data.drafts.unshift({key:t.key,title:t.title,status:'pending',rev:1,base:0,before:'',text:body,issues:[],messages:[],sources:[t.key,'OPS-125','OPS-104']});
+      data.drafts[0].revisions=[{rev:1,text:body,method:'drafted',actor:'CaseRelay',at:now}];
       log('drafted','Resolution evidence received.','CaseRelay');
     } else if(!['state','reset'].includes(action)){
       if(!d||p.rev!==d.rev)throw Error('Refresh to see the latest draft.');
@@ -249,7 +286,7 @@ const relay = (() => {
         d.text=next;
         d.issues=[];if(!/verification|验证/i.test(next))d.issues.push('Add a verification step.');
         if(/always request|一律申请/i.test(next))d.issues.push('Check the bundled cost exception in OPS-125.');
-        d.status=d.issues.length?'held':'pending';d.messages.push({role:'senior',text},{role:'agent',text:reply});
+        d.status=d.issues.length?'held':'pending';if(action!=='edit')d.messages.push({role:'senior',text});d.messages.push({role:'agent',text:reply});
       } else if(action==='approve'&&d.status==='pending')d.status='approved';
       else if(action==='reject')d.status='rejected';
       else if(action==='return')d.status='returned';
@@ -261,9 +298,16 @@ const relay = (() => {
         data.wiki=[{key:d.key,title:d.title,text:d.text,version:d.base+1},...data.wiki.filter(w=>w.key!==d.key)];
       } else throw Error('This action needs a new review.');
       d.rev++;log(action,why||'Draft discussion');
+      if(oldText!==d.text||action==='apply'||action==='reopen')
+        d.revisions.push({rev:d.rev,text:d.text,method:action,actor:data.actor,at:now,version:action==='apply'?d.base+1:undefined});
     }
     const drafts=data.drafts.map(d=>{const preview=translated(d.text,zh);return preview!==d.text?{...d,preview}:d});
     const wiki=data.wiki.map(w=>({...w,title:translated(w.title,zh),text:translated(w.text,zh),original:w}));
-    return copy({...data,tickets:data.tickets.map(r=>localized(r,zh)),drafts,wiki,answer});
+    if(action==='ask'){
+      const seen=data.tickets.filter(r=>answer.includes(r.key));
+      sources=guided(t).guidance.filter(w=>answer.includes(w.key+' v'+w.version)).map(w=>({kind:'wiki',key:w.key,version:w.version}));
+      for(const row of seen.length?seen:[t])sources.push({kind:'ticket',key:row.key});
+    }
+    return copy({...data,tickets:data.tickets.map(r=>localized(r,zh)),drafts,wiki,answer,sources,item_id});
   };
 })();

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1172" height="500" viewBox="0 0 1172 500" role="img" aria-labelledby="title desc">
   <title id="title">How CaseRelay turns ticket evidence into reviewed guidance</title>
-  <desc id="desc">A read-only worker indexes selected Jira issues for the analyst desk. Resolved cases supply proposed wiki changes. A senior reviews the diff, approves it, then applies it. Matching instructions from the private wiki return to the analyst desk.</desc>
+  <desc id="desc">A read-only worker indexes selected Jira issues for the analyst desk. Resolved cases supply proposed wiki changes. A reviewer checks the feedback and the diff, approves it, then applies it. Matching instructions from the private wiki return to the analyst desk.</desc>
   <rect width="1172" height="500" rx="23" fill="#f2f6f6"/>
   <g font-family="Arial, Liberation Sans, sans-serif">
   <g transform="translate(30 30)">
@@ -24,8 +24,8 @@
     <rect x="22" y="22" width="44" height="44" rx="12" fill="#1d5157"/>
     <g transform="translate(31 31) scale(1.09)" fill="none" stroke="#90f1cd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10M6 8h7m-7 4h4m5-1 1.5 1.5L19 9"/></g>
     <text x="79" y="53" font-size="27" font-weight="700" fill="#ffffff">Analyst desk</text>
-    <text x="24" y="103" font-size="23" fill="#e2f5f4">Compare causes and</text>
-    <text x="24" y="133" font-size="23" fill="#e2f5f4">choose the next check</text>
+    <text x="24" y="103" font-size="23" fill="#e2f5f4">Chat with citations</text>
+    <text x="24" y="133" font-size="23" fill="#e2f5f4">Check daily activity</text>
   </g>
   <g transform="translate(30 310)">
     <rect width="332" height="160" rx="19" fill="#ffffff" stroke="#c2d9d7" stroke-width="2"/>
@@ -39,8 +39,8 @@
     <rect width="332" height="160" rx="19" fill="#fff9ed" stroke="#e5bb70" stroke-width="2"/>
     <rect x="22" y="22" width="44" height="44" rx="12" fill="#fbe8c0"/>
     <g transform="translate(31 31) scale(1.09)" fill="none" stroke="#91520f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 0 1 12-4M14 18l3 3 5-6"/></g>
-    <text x="79" y="53" font-size="27" font-weight="700" fill="#4a3413">Senior review</text>
-    <text x="24" y="103" font-size="23" fill="#674410">Verify sources and edit</text>
+    <text x="79" y="53" font-size="27" font-weight="700" fill="#4a3413">Review</text>
+    <text x="24" y="103" font-size="23" fill="#674410">Compare draft versions</text>
     <text x="24" y="133" font-size="23" fill="#674410">Approve, then apply</text>
   </g>
   <g transform="translate(810 310)">
@@ -56,6 +56,8 @@
     <path stroke="#496671" d="M586 199v35q0 16-16 16H212q-16 0-16 16v34m-9-10 9 10 9-10M371 390h38m-10-9 10 9-10 9"/>
     <path stroke="#00705c" d="M761 390h38m-10-9 10 9-10 9M976 301V200m-9 10 9-10 9 10"/>
   </g>
+  <path d="M850 196V209Q850 220 837 220H676Q660 220 660 233V300m-9-10 9 10 9-10" fill="none" stroke="#91601b" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="738" y="209" font-weight="bold" text-anchor="middle" fill="#784910" font-size="20">Feedback</text>
   <text x="391" y="236" text-anchor="middle" font-weight="bold" fill="#355462" font-size="20">When a ticket is resolved</text>
   <text x="954" y="244" text-anchor="end" font-weight="bold" fill="#006552" font-size="20">Applied checks for</text>
   <text x="954" y="270" text-anchor="end" font-weight="bold" fill="#006552" font-size="20">the next matching ticket</text>

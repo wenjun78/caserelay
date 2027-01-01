@@ -47,7 +47,7 @@ async function click(a,v='',line){
  await events.click({target:{closest:()=>b}});
  await new Promise(f=>setImmediate(f));
 }
-const body=()=>e('main').innerHTML,modal=()=>e('dialogContent').innerHTML;
+const body=()=>e('main').innerHTML+(e('revisionResult')?.innerHTML||''),modal=()=>e('dialogContent').innerHTML;
 async function decide(a){
  await click(a);
  assert(e('dialog').open&&e('why'));
@@ -57,7 +57,11 @@ async function decide(a){
  await click('confirm',a);
  assert(!e('dialog').open);
 }
-return {click,decide,body,modal,e,relay};
+async function submit(id){
+ await events.submit({target:e(id),preventDefault:()=>{}});
+ await new Promise(f=>setImmediate(f));
+}
+return {click,decide,body,modal,e,relay,submit};
 }
 module.exports={createHarness};
 

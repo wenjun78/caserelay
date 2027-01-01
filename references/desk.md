@@ -1,6 +1,6 @@
 # CaseRelay ticket desk
 
-A new analyst can ask which prior cases matter and what to verify next. When an issue closes, CaseRelay prepares a proposed article. A senior reviews its sources, challenges findings and chooses which instructions future analysts should see.
+A new analyst can ask which prior cases matter and what to verify next. When an issue closes, CaseRelay prepares a proposed article. A reviewer checks its sources, challenges findings and chooses which instructions future analysts should see.
 
 ## Try it without a Jira account
 
@@ -18,11 +18,27 @@ The local browser opens a temporary rehearsal. A smaller synthetic history exerc
 4. Approve with a reason. The wiki has not changed yet. Apply separately. On **OPS-144**, ask “What should I check next?” The new instruction should cite **OPS-143 v1**. Open **Daily log** to see who did what.
 5. Open a revision and edit it. The previous applied version stays in effect until replacement, provided its Jira evidence has not changed. Rejected edits do not replace the active page.
 
+## Feedback and version history
+
+Open **Chat** to search the published wiki, or select **Ask** on a ticket to keep the question in that case. A wiki citation opens the exact approved text with a link to the original ticket. Ticket references can lead to the saved line. **Open in Jira** opens the issue when a browser URL is configured. Check the [model settings](assistant.md) before enabling free-form chat.
+
+1. Select **Give feedback** on an answer or a wiki article, or start in **Feedback**. Choose a category, check the source and describe the expected result. The chat transcript stays in the browser. Include the relevant wording in the report. The reviewer sees the submitter's local account.
+2. **Review → Feedback** lists new and planned reports. Use **Show all** for completed or declined items. The reviewer sees a model proposal when configured and usable, otherwise a checklist. Set a status, explain the decision and choose **Save and reply**. The response appears in **Feedback → My submissions** after refresh. This workflow creates no external messages.
+3. With a related editable draft and a configured model, choose **Propose a wiki edit** to compare proposed wording with that draft. For an applied article choose **View decision**, then **Open revision** with a reason, and return to the feedback item. Open issues can receive feedback before a resolution supplies a draft. General software requests stay in the inbox for human follow-up.
+4. In **Review → Wiki drafts**, use **Edit directly** to type the wording, **Revise draft** for short local commands, or **Preview LLM edit** for a natural-language request when configured. A model preview has no effect until **Save as draft**. **Version history** compares any saved pair, including published versions. Red rows with a minus mark removals. Green rows with a plus mark additions. Old profiles retain existing published editions and their last known draft. Earlier unsaved or overwritten drafts cannot be reconstructed.
+5. Check each change against its source and record a reason to approve. **Apply to wiki** requires a second confirmation. A changed draft or newly conflicting evidence invalidates approval. A feedback status alone cannot modify or approve any article.
+
+Reports share the local profile's SQLite register. Only a report's author and registered reviewers can see it through the desk. Reviews require a common authorized profile on the same machine. Independent profiles do not synchronize feedback. The application filters by OS account. The operator must restrict raw file access and provide a controlled runner for separate identities. Never grant direct database access for this purpose. A successful sync drops reports whose linked tickets leave scope. General feedback stays in the register until the profile is retired under local policy.
+
+## Daily summary
+
+Use **Daily** for the [ticket snapshot](daily.md), distinct from the reviewer's **Daily log** of changes. Filter open issues by exact Jira status, unassigned work, age of last update or age of last visible worklog. Choose 1, 3, 7 or 14 UTC days. Enable worklog dates only when authorized on a new profile. A partial response stays unknown.
+
 ## Ticket list and attachments
 
 The queue opens first. Search by issue key, label, contact name in the assignee field or file name. Filter and sort the results. Open a ticket and use **Back to list** to keep your place. An unknown attachment count means the issue did not include a list in the snapshot. A zero means the reader listed no visible attachments.
 
-Enable the [approved file reader](attachments.md) only for permitted projects. File excerpts preserve their original text. The agent can quote a location such as a row, cell, slide, PDF page, image line or email body line. In **Senior review**, use **File evidence** to inspect the cited files without leaving the proposed article.
+Enable the [approved file reader](attachments.md) only for permitted projects. File excerpts preserve their original text. The agent can quote a location such as a row, cell, slide, PDF page, image line or email body line. In **Review**, use **File evidence** to inspect the cited files without leaving the proposed article.
 
 ## Connect a private Jira profile
 
@@ -35,7 +51,7 @@ Follow [read-only Jira setup](setup.md) on a company-approved computer or an int
 
 ## Language, investigation and pricing contacts
 
-Choose **English** or **中文**. Selecting the original language shows the stored wording. Selecting the same tab again leaves the desk alone. **Original** opens the saved ticket excerpts. The displayed line numbers refer to normalized local text. Senior review can show a translated preview. Decisions always refer to the underlying draft. Feedback, free-form messages and unsaved edits stay in the language used by their authors.
+Choose **English** or **中文**. Selecting the original language shows the stored wording. Selecting the same tab again leaves the desk alone. **Original** opens the saved ticket excerpts. The displayed line numbers refer to normalized local text. Review can show a translated preview. Decisions always refer to the underlying draft. Feedback, free-form messages and unsaved edits stay in the language used by their authors.
 
 Try **OPS-143** for an English original and **OPS-144** for a Chinese original in the standalone demo. These cases have prepared translations. The local Python desk recognizes the included example phrases. For other free text an operator may add an optional `translation` property to the same private `desk.json` used for reviewer settings.
 
@@ -67,25 +83,25 @@ The worker imports eligible existing Jira labels. At display time CaseRelay auto
 
 Every term under `all` must match. At least one term under a supplied `any` must match. A matching exclusion prevents a suggestion. Terms are literal and case insensitive. When two rules compete within a group, or an existing label already fills that group, the desk defers to the analyst. Check scope, exceptions and negative wording manually. To restore the default topics, remove the local override or set `topics` to true.
 
-## Register senior reviewers
+## Register reviewers
 
-An operator creates a private `desk.json` beside `config.json`. Substitute the senior's exact operating system login. A Jira display name alone does not authorize a reviewer. The optional agent account must be distinct. Use an empty agents array if no approved AI host is installed. For Cloud, set the approved browser site as `jira_web` to enable links. For Data Center the browser base defaults to the configured instance.
+An operator creates a private `desk.json` beside `config.json`. Substitute the reviewer's exact operating system login. A Jira display name alone does not authorize a reviewer. The optional agent account must be distinct. Use an empty agents array if no approved AI host is installed. For Cloud, set the approved browser site as `jira_web` to enable links. For Data Center the browser base defaults to the configured instance.
 
 ```json
 {
-  "reviewers": ["senior-login", "backup-senior-login"],
+  "reviewers": ["reviewer-login", "backup-reviewer-login"],
   "agents": ["local-agent-login"],
   "jira_web": "https://jira.example.invalid"
 }
 ```
 
-The designated senior starts `python3 scripts/desk.py serve --review` and confirms in their own terminal. Standard sessions remain read-only. Missing reviewer configuration grants no approval access. The reviewer can request changes, reject, approve or separately apply the exact approved version. A reason is mandatory for each decision. Discussion can withdraw an outstanding approval, even if the wording is unchanged. Stale revisions are refused. Use **Open revision** for a correction after a final decision.
+The designated reviewer starts `python3 scripts/desk.py serve --review` and confirms in their own terminal. Standard sessions can submit feedback and read their own replies. Drafts, private review discussions and decisions are restricted to review sessions. Missing reviewer configuration grants no approval access. The reviewer can request changes, reject, approve or separately apply the exact approved version. A reason is mandatory for each decision. Discussion can withdraw an outstanding approval, even if the wording is unchanged. Stale revisions are refused. Use **Open revision** for a correction after a final decision.
 
 The profile is private to its owner by default. The application checks local accounts and roles. This is a local workflow, without centralized identity enforcement. Anyone with raw access to the database can read it. Direct write access to the files can bypass the workflow. Have the operator protect the policy, database, snapshot and credentials. Do not grant a model direct filesystem control over approval records. For separate accounts an operator must provision a restricted command runner and appropriate local permissions on the same host. Use a reviewed copy of the analyst prompt if that separation is unavailable. Avoid shared accounts. Do not give a service account the review role.
 
 ## Agent-assisted discussion
 
-The browser offers local, rule-based checks and short edits. **Copy agent prompt** previews the current case, recent analyst inputs, approved notes, relevant historical excerpts, possible duplicates and routing evidence. Check the contents before copying. The package does not automatically send prompts or train a model. For open-ended dialogue use this Skill in an authorized internal AI host with access to the permitted commands. No external model service is bundled.
+The browser offers local checks, short edits and an optional [approved local LLM](assistant.md). **Copy agent prompt** previews the current case, recent analyst inputs, approved notes, relevant historical excerpts, possible duplicates and routing evidence. Check the contents before copying. No model requests are made by default. The optional assistant and translation service have independent settings. An authorized internal AI host can also use these commands. No external model service is bundled.
 
 ```sh
 python3 scripts/desk.py brief OPS-143
@@ -107,9 +123,15 @@ The first two commands support an analyst. The last four require the configured 
 - **Drafts** use selected ticket excerpts. Clear field labels improve the result. Include scope, symptom, finding or root cause, resolution, verification, exceptions and a reusable instruction. A bare status is insufficient. The worker collapses identical extracted notes with matching file evidence within a project and skips recognized administrative resolutions. It can miss paraphrases and exceptions. Reviewers should check every claim against the original.
 - **Guidance** comes from up to three relevant applied articles. An article applies to a linked earlier case, to a ticket with strongly related wording, and to a ticket whose title and symptom closely match the article's source ticket. Scope and project limits always apply. Explicit `Instruction:` and `Verification:` lines reappear with ticket and version. A labeled action never authorizes a system change. Any generic diagnostic suggestion is a hypothesis. If there is no approved match, verify the next step against current evidence.
 - **Retention** follows the Jira window. Changed evidence suspends the prior page and starts a fresh review. Reopening, withdrawal or aging out removes the scoped page, its editions and review history after a successful sync. Removed sources are counted. This register is unsuitable for permanent compliance archives. Keep any longer-lived knowledge in an independently approved repository.
-- **Records** live in `CaseRelay.html`, `relay-jira.sqlite3` and `wiki.sqlite3`. The senior log shows up to 500 recent events, grouped by local day. Separate standalone Markdown reviews use their own register. Jira source links open the issue, while excerpt numbers refer to normalized local text.
+- **Records** live in `CaseRelay.html`, `relay-jira.sqlite3` and `wiki.sqlite3`. The review log shows up to 500 recent events, grouped by local day. Separate standalone Markdown reviews use their own register. Jira source links open the issue, while excerpt numbers refer to normalized local text.
 
 ## 中文操作速览
+
+**问答**可检索已发布的知识。点击引用查看对应版本，再点工单号核对原文。工单内的**提问**会结合当前案例。默认使用本地检索，获准后可单独启用本地模型。
+
+**反馈**可提交回答纠错、知识修改、故障或改进建议。审核人进入**审核 → 反馈**，查看模型建议或核查清单，设置处理状态并回复。提交人可在**我的反馈**查看结果。反馈与审核需共用受控的本地配置，不会跨设备自动传送。
+
+**版本历史**可对比两次已保存的修改，显示修改人、时间、方式及增删内容。模型预览需人工确认保存。新修订须重新批准，再单独应用。**日报**按上次成功同步的 UTC 日期筛选已指派、未指派、无更新或无工时登记的工单。工时数据不完整时显示未知。
 
 工作台默认打开工单列表。可搜索编号、标签、经办人或文件名，按优先级或更新时间排序。点击工单查看证据，返回时保留筛选条件。经授权启用[附件读取](attachments.md)后，可直接查看截图、邮件正文、表格与文档摘录，或从审核页面打开“附件依据”。
 
@@ -117,7 +139,7 @@ The first two commands support an analyst. The last four require the configured 
 
 若同一现象在历史工单中记录了两种以上不同原因，工作台会逐条列出“线索 · 工单号”及其记录的核查方法。线索来自未经审核的工单记录，不等同于已审核指引。若草稿中的规则对多种已记录原因只给出同一种处理方式，草稿会被暂缓，并列出相关工单、原因和核查方法。每次同步都会重新检查待审核、暂缓和已批准的草稿，之后解决的工单也可能使草稿被暂缓。
 
-工单解决后，系统依据可见的解决记录生成草稿。指定资深审核人使用 `serve --review` 比较原文和建议内容，在“审核反馈”中讨论、要求修改或直接编辑。可输入“操作指引：核对发布清单和上级部件成本。”并选择“修改草稿”。批准后还需单独确认应用。下一张匹配的工单即可引用已生效的指引、来源和版本。原始依据变化会触发重新审核。
+工单解决后，系统依据可见的解决记录生成草稿。指定审核人使用 `serve --review` 比较原文和建议内容，在“审核反馈”中讨论、要求修改或直接编辑。可输入“操作指引：核对发布清单和上级部件成本。”并选择“修改草稿”。批准后还需单独确认应用。下一张匹配的工单即可引用已生效的指引、来源和版本。原始依据变化会触发重新审核。
 
 
 在 **English** 和 **中文** 间切换时，英文与中文原文始终保留。真实工单的自由文本需要获准使用的本地翻译模型。点击“原文”查看依据。审核确认采用原始草稿。要查看 Jira 讨论，请在获准的范围内通过 `setup --include-comments` 创建新配置。工作台显示可见评论中的相关摘录，并分别列出根因、处理方法和验证记录。

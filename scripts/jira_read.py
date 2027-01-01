@@ -45,6 +45,8 @@ def validate(cfg):
         raise ValueError('Jira include_attachments must be a boolean.')
     if type(cfg.get('include_comments', False)) is not bool:
         raise ValueError('Jira include_comments must be a boolean.')
+    if type(cfg.get('include_worklogs', False)) is not bool:
+        raise ValueError('Jira include_worklogs must be a boolean.')
 
 
 def _utc(value):
@@ -149,6 +151,38 @@ def display_field(value):
     return ' '.join(name.split())
 
 
+def _worklog_day(value, created):
+    """Keep one UTC date from a complete visible worklog page, never the bodies.
+
+    Missing fields, partial pages, malformed dates and explicitly restricted
+    records cannot support a claim that there have been no recent entries.
+    """
+    if not isinstance(value, dict):
+        return {'coverage': 'unknown'}
+    rows = value.get('worklogs')
+    total = value.get('total')
+    offset = value.get('startAt')
+    if (not isinstance(rows, list) or type(total) is not int or total != len(rows)
+            or type(offset) is not int or offset != 0 or total > 10000
+            or value.get('isLast', True) is not True):
+        return {'coverage': 'unknown'}
+    latest = None
+    for row in rows:
+        if (not isinstance(row, dict) or row.get('visibility') is not None
+                or row.get('public', True) is not True or row.get('jsdPublic', True) is not True):
+            return {'coverage': 'unknown'}
+        try:
+            # Backdated work may have started earlier. Use when the entry was made.
+            at = _utc(row.get('created'))
+        except ValueError:
+            return {'coverage': 'unknown'}
+        if at < created:
+            return {'coverage': 'unknown'}
+        if latest is None or at > latest:
+            latest = at
+    return {'coverage': 'complete', 'last_day': latest[:10] if latest else None}
+
+
 def _record(row, cfg):
     if not isinstance(row, dict) or not isinstance(row.get('fields'), dict):
         raise ValueError('Incomplete Jira issue.')
@@ -202,7 +236,11 @@ def _record(row, cfg):
     if cfg.get('include_routing', True):
         routed=_routing(f,created,updated,excluded)
         record['assignee']=routed.get('name','')
+        if 'assignee' in f and f['assignee'] is None:
+            record['unassigned'] = True
         record['routing']=routed if done else {}
+    if not done and cfg.get('include_worklogs'):
+        record['worklog'] = _worklog_day(f.get('worklog'), created)
     if cfg.get('include_attachments'):
         record['attachments']=attachments.inventory(f.get('attachment',[]))
     return record
@@ -222,6 +260,8 @@ def snapshot(cfg, get_json):
     fields = _FIELDS + (',comment' if cfg.get('include_comments') else '')
     if cfg.get('include_attachments'):
         fields+=',attachment'
+    if cfg.get('include_worklogs'):
+        fields += ',worklog'
     if cfg.get('include_routing', True):
         fields += ',assignee,timespent,resolutiondate'
     limit = cfg['max_issues']
