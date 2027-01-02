@@ -100,11 +100,16 @@ def measure_sync(n, variant, enc):
         if stats['jira'] != n or stats.get('files_extracted', 0) != files:
             raise RuntimeError('Incomplete sync.')
         sizes = {f.name: f.stat().st_size for f in sorted(home.iterdir()) if f.is_file()}
+        page = desk.Desk(home, senior=True, demo=True).call("queue", {})
+        paged_bytes = len(json.dumps(page, ensure_ascii=False).encode())
         result = dict(variant=variant, issues=n, files=files, drafts=stats['wiki_proposals'],
-                      sizes=sizes, disk_bytes=sum(sizes.values()))
+                      sizes=sizes, disk_bytes=sum(sizes.values()), first_page_bytes=paged_bytes,
+                      page_size=len(page['tickets']))
         for review in (False, True):
             state = desk.Desk(home, senior=review, demo=True).call('state', {})
             role = 'review' if review else 'analyst'
+            if review:
+                result['repeated_groups'] = len(state.get('clusters', []))
             result[role + '_json_bytes'] = len(json.dumps(state, ensure_ascii=False).encode())
             if not review:
                 with patch.object(assistant_model, 'HTTPConnection') as transport:

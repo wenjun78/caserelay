@@ -107,6 +107,29 @@ scripts/tests/test_knowledge.py
 scripts/tests/test_similarity.py
 scripts/tests/test_sql_catalog.py
 scripts/tests/test_sync.py
+references/discussion.md
+references/pilot.md
+references/radar-watch.md
+references/replay.md
+references/team.md
+scripts/daily_history.py
+scripts/discovery.py
+scripts/discussion.py
+scripts/procedures.py
+scripts/queue_page.py
+scripts/radar_watch.py
+scripts/replay.py
+scripts/team.py
+scripts/tests/test_daily_history.py
+scripts/tests/test_discovery.py
+scripts/tests/test_discussion.py
+scripts/tests/test_paged_comments.py
+scripts/tests/test_procedures.py
+scripts/tests/test_publication.py
+scripts/tests/test_queue_page.py
+scripts/tests/test_radar_watch.py
+scripts/tests/test_replay.py
+scripts/tests/test_team.py
 """.split()
 
 

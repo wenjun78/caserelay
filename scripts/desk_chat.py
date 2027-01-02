@@ -89,7 +89,7 @@ def preview(config,state,p):
     lang=p.get('lang','en')
     if 'id' in p:
         item=next((f for f in state['submissions'] if f['id']==p['id']),None)
-        if not item or item['key']!=key or item['rev']!=p.get('item_rev') or item['status'] in ('done','declined'):
+        if not item or item.get('archived_version') or item['key']!=key or item['rev']!=p.get('item_rev') or item['status'] in ('done','declined'):
             raise ValueError('Refresh and review the current feedback first.')
         result=assistant_model.suggest(config,ticket,draft,item,lang)
         prompt='F-'+str(item['id'])

@@ -4,6 +4,7 @@ import re
 import knowledge as kb
 
 LIMIT = 12
+PAGED_LIMIT = 48
 _LABEL = re.compile(r'[A-Za-z\u3400-\u9fff](?:[A-Za-z0-9_\u3400-\u9fff.-]{0,30}[A-Za-z0-9_\u3400-\u9fff-])?')
 _PRIVATE = re.compile(
     r'(?i)@|＠|\[~|://|\bwww\.|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:\d[\s().+-]*){9,}|'
@@ -106,8 +107,8 @@ def _excerpt(body):
     return lines
 
 
-def comments(bundle, plain, utc):
-    """Collect only the returned inline search window. Never fetch other pages."""
+def comments(bundle, plain, utc, limit=LIMIT):
+    """Filter one returned window before retaining any excerpt. No network access."""
     if not isinstance(bundle, dict) or not isinstance(bundle.get('comments'), list):
         return [], 'partial'
     raw = bundle['comments']
@@ -134,14 +135,17 @@ def comments(bundle, plain, utc):
             date = ''  # No creation time was supplied. Never substitute the issue update time.
         captured.append((date, lines))
     captured.sort(key=lambda pair: pair[0])
-    if len(captured) > LIMIT:
+    if len(captured) > limit:
         partial = True
-    return captured[-LIMIT:], 'partial' if partial else 'selected' if captured else 'empty'
+    return captured[-limit:], 'partial' if partial else 'selected' if captured else 'empty'
 
 
 def extract(row, lines):
     """Line numbers refer to the same normalized Jira text used by knowledge.from_source."""
     result = dict(thread=[], cause=[], resolution=[], verification=[], coverage=row['comment_coverage'])
+    if 'comment_pagination' in row:
+        result['pagination'] = row['comment_pagination']
+    limit = PAGED_LIMIT if 'pagination' in result else LIMIT
     dates = {}
     for ref in row['comment_ranges']:
         for n in range(ref['line'], ref['last'] + 1):
@@ -159,7 +163,7 @@ def extract(row, lines):
                 or len(line) > 420):
             lines[n - 1] = ''
             continue
-        if len(result[field]) < LIMIT:
+        if len(result[field]) < limit:
             result[field].append(dict(line=n, date=dates.get(n, ''), text=line))
         if not kb.ATTR.fullmatch(line):
             lines[n - 1] = _CANONICAL[field] + ': ' + value

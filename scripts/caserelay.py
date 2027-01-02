@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import time
 
+import daily_history
 import knowledge as kb
 from relay_api import RequestError, client, managed_reader, uuid, validate_jira
 from relay_core import DATABASE, compile_view, reviewed_seed, summarize, sync
@@ -46,14 +47,16 @@ def jira_auth(cfg):
 
 
 def check(cfg):
-    if not isinstance(cfg, dict) or set(cfg) - {'profile', 'interval_minutes', 'jira', 'reviewed_seed'}:
+    if not isinstance(cfg, dict) or set(cfg) - {'profile', 'interval_minutes', 'jira', 'reviewed_seed', 'daily_history'}:
         raise ValueError('Unknown configuration field. Choose a fresh Jira profile.')
     if not isinstance(cfg['profile'], str) or not cfg['profile'].strip():
         raise ValueError('Set a unique profile name.')
     if type(cfg['interval_minutes']) is not int or not 5 <= cfg['interval_minutes'] <= 1440:
         raise ValueError('Choose a polling interval of 5 to 1440 minutes.')
+    if type(cfg.get('daily_history', False)) is not bool:
+        raise ValueError('Set daily_history to true or false.')
     j = cfg['jira']
-    if set(j) - {'kind', 'base_url', 'projects', 'days', 'max_issues', 'auth', 'include_comments', 'include_routing', 'include_attachments', 'include_worklogs'}:
+    if set(j) - {'kind', 'base_url', 'projects', 'days', 'max_issues', 'auth', 'include_comments', 'include_routing', 'include_attachments', 'include_worklogs', 'page_comments'}:
         raise ValueError('Unexpected source setting. Never store credentials in the configuration.')
     validate_jira(j)
     if not (j['auth'] == 'managed' or (j['kind'] == 'datacenter' and j['auth'] == 'prompt')):
@@ -62,7 +65,8 @@ def check(cfg):
         reviewed_seed(cfg['reviewed_seed'])
 
 
-def setup(home, include_comments=False, include_attachments=False, include_worklogs=False):
+def setup(home, include_comments=False, include_attachments=False, include_worklogs=False,
+          page_comments=False, daily_history=False):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / 'config.json'
     if any((home / name).exists() for name in ('config.json', 'relay.sqlite3', DATABASE, 'wiki.sqlite3', 'CaseRelay.html')):
@@ -82,11 +86,15 @@ def setup(home, include_comments=False, include_attachments=False, include_workl
     jira = dict(kind=kind, base_url=base, auth=auth, projects=[p.strip() for p in projects.split(',')],
                 days=int(input('Jira lookback days [150]: ').strip() or '150'),
                 max_issues=2000, include_comments=include_comments, include_routing=True)
+    if page_comments:
+        jira.update(include_comments=True, page_comments=True)
     if include_worklogs:
         jira['include_worklogs'] = True
     if include_attachments:
         jira['include_attachments']=True
     cfg = {'profile': profile, 'jira': jira, 'interval_minutes': 15}
+    if daily_history:
+        cfg['daily_history'] = True
     seed = input('Optional absolute path to a reviewed static reference index, or Enter: ').strip().strip('"')
     if seed:
         cfg['reviewed_seed'] = seed
@@ -123,15 +131,24 @@ def run(home, watch, file_key=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command', choices=['demo', 'setup', 'check', 'once', 'watch'])
+    p.add_argument('command', choices=['demo', 'setup', 'check', 'once', 'watch', 'daily'])
     p.add_argument('--home', type=Path, default=Path.home() / '.caserelay-jira')
     p.add_argument('--output', type=Path, default=Path('CaseRelay_Demo.html'), help='demo only')
     p.add_argument('--include-comments',action='store_true',help='setup only, read selected permitted Jira comments')
+    p.add_argument('--page-comments', action='store_true',
+                   help='setup only, enable selected comments and read beyond incomplete inline pages')
+    p.add_argument('--daily-history', action='store_true',
+                   help='setup only, retain 90 UTC days of aggregate queue counts')
+    p.add_argument('--format', choices=('csv', 'json'), help='daily only, print local counts as CSV or JSON')
     p.add_argument('--include-worklogs', action='store_true',
                    help='setup only, read visible inline worklogs for daily activity dates')
     p.add_argument('--include-attachments',action='store_true',help='setup only, read supported files from visible Jira issues')
     p.add_argument('--files-for',metavar='KEY',help='once only, prioritize this visible ticket and re-read its files')
     a = p.parse_args()
+    if (a.page_comments or a.daily_history) and a.command != 'setup':
+        p.error('--page-comments and --daily-history apply when creating a new profile.')
+    if a.format and a.command != 'daily':
+        p.error('--format applies to daily only.')
     if a.include_worklogs and a.command != 'setup':
         p.error('--include-worklogs applies when creating a new profile.')
     if a.include_attachments and a.command!='setup':
@@ -149,7 +166,13 @@ def main():
         if home == kb.REF.parent or kb.REF.parent in home.parents:
             raise ValueError('Keep private state outside the Skill directory.')
         if a.command == 'setup':
-            setup(home,a.include_comments,a.include_attachments,a.include_worklogs)
+            setup(home, a.include_comments, a.include_attachments, a.include_worklogs,
+                  a.page_comments, a.daily_history)
+        elif a.command == 'daily':
+            cfg = json.loads((home / 'config.json').read_text(encoding='utf-8'))
+            if cfg.get('daily_history') is not True:
+                raise ValueError('Daily history is disabled in this profile.')
+            daily_history.export(home, sys.stdout, a.format or 'json')
         elif a.command == 'check':
             check(json.loads((home / 'config.json').read_text(encoding='utf-8')))
             print('Settings validated locally. No network request made.')

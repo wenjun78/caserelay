@@ -43,3 +43,17 @@ Suggestions never execute code, write to Jira, or publish to the wiki. A reviewe
 在工单中提问，可查看当前工单、同项目历史记录和适用的已审核知识。跨工单提问时，知识库只搜索当前有效条目。点击引用核对原工单、摘录行号或知识版本。来源存在并不代表模型解释正确，请核实原文。
 
 默认使用本地检索与规则。若要启用模型，请在私有配置文件中单独设置 `assistant`，使用获准且不转发数据的本机模型。仅配置 `translation` 不会开启问答模型。用户反馈可生成供审核人参考的改进建议，审核人仍须核对修改前后的差异、保存修订、批准并单独应用。系统不会自动修改 Jira 或发布知识。
+
+## Find a person, file or previous query
+
+In the full desk, choose **Chat → All sources**. Try `C-018`, `ERP pricer` and `SQL workshop.component_cost` in the rehearsal. A result card can open the saved ticket, an attachment extract or a published instruction. A reference result gives a file and line when available. Check a person's recorded role and date. The SQL viewer shows stored text for reference only. No database connection is opened.
+
+The lookup uses local search over visible tickets, file excerpts, applicable published pages, in-date team procedures and approved reference records. Select role or database terms to focus the search. Technical records depend on a [reviewed index](knowledge.md) included at [setup](setup.md). The search sends no evidence to a model. A separately configured translation service may process displayed text. A missing result can mean that a source was never indexed or is outside the current scope.
+
+For an authorized local agent, put a single question in a private UTF-8 text file outside the package. The following command returns the snapshot timestamp, answer and matching evidence.
+
+```sh
+python3 scripts/desk.py find --file /private/question.txt
+```
+
+Choose **Wiki answers** for a focused answer from applied Jira articles. For a specific issue open the ticket and select **Review discussion** to distinguish a reported cause, action and verification. The [discussion reader](discussion.md) can use a local model to select existing lines for missing categories. The source always remains the saved wording.

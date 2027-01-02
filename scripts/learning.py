@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+from uuid import uuid4
 
 import editor
 import attachments
 import guide
 import feedback_queue
 import pricers
+import replay
 import tagging
 import knowledge as kb
 
@@ -65,6 +67,14 @@ def transaction(home, change=False, initialize=False):
             db.execute('CREATE TABLE draft_revisions (key TEXT, rev INTEGER, body TEXT NOT NULL, PRIMARY KEY (key,rev))')
             for key,entry in legacy_revisions(db,records(db)):
                 save_revision(db,key,entry)
+        if change and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='publication_clock'").fetchone():
+            # Older builds numbered each ticket separately and purged its editions
+            # when access was withdrawn. The profile-wide review sequence survives
+            # those purges and bounds every legacy publication number, even a lost one.
+            high = db.execute("SELECT seq FROM sqlite_sequence WHERE name='serial'").fetchone()
+            current = db.execute('SELECT COALESCE(MAX(version),0) FROM editions').fetchone()[0]
+            db.execute('CREATE TABLE publication_clock (id INTEGER PRIMARY KEY CHECK(id=1), last INTEGER NOT NULL)')
+            db.execute('INSERT INTO publication_clock VALUES(1,?)',(max(high[0] if high else 0,current),))
         yield db
 
 
@@ -73,6 +83,12 @@ def next_revision(db):
     number = db.execute('INSERT INTO serial DEFAULT VALUES').lastrowid
     db.execute('DELETE FROM serial')
     return number
+
+
+def next_publication(db):
+    """Monotone across this profile without storing a withdrawn key or its digest."""
+    db.execute('UPDATE publication_clock SET last=last+1 WHERE id=1')
+    return db.execute('SELECT last FROM publication_clock WHERE id=1').fetchone()[0]
 
 
 def event(db, who, key, verb, why, rev):
@@ -97,10 +113,13 @@ def legacy_revisions(db,rows):
     published={}
     for key,rev,actor,at in db.execute("SELECT key,rev,actor,at FROM events WHERE event='apply' ORDER BY id"):
         published.setdefault(key,[]).append((rev,actor,at))
+    positions={}
     for key,version,body in db.execute('SELECT key,version,body FROM editions ORDER BY key,version'):
         log=published.get(key,[])
-        if key in rows and 0<version<=len(log):
-            rev,actor,at=log[version-1]
+        position=positions.get(key,0)
+        positions[key]=position+1
+        if key in rows and position<len(log):
+            rev,actor,at=log[position]
             yield key,dict(rev=rev,actor=actor,at=at,method='apply',version=version,
                            text=json.loads(body)['text'])
     for key,row in rows.items():
@@ -113,18 +132,19 @@ def save_revision(db,key,entry):
     db.execute('INSERT INTO draft_revisions VALUES(?,?,?)',(key,entry['rev'],dump(entry)))
 
 
-def snapshot_draft(db,d,actor,method):
+def snapshot_draft(db,d,actor,method,publication=None):
     # A review ID also advances for decisions, comments and rechecks. Only edits
     # and lifecycle boundaries should appear in the text comparison picker.
     entry=dict(rev=d['rev'],at=stamp(),actor=actor,method=method,text=d['text'])
     if method=='apply':
-        entry['version']=d['base']+1
+        entry.update(version=publication['version'],edition_id=publication['edition_id'])
     save_revision(db,d['key'],entry)
 
 
 def review_drafts(db,rows):
     """Join snapshots for reviewers only. The bridge and analysts never receive them."""
-    drafts={key:dict(row['draft'],revisions=[]) for key,row in rows.items()}
+    drafts={key:dict(row['draft'],revisions=[],suspended=bool(row.get('suspended')),
+                     challenges=row.get('challenges',[])) for key,row in rows.items()}
     if has_revisions(db):
         stream=((k,json.loads(body)) for k,body in db.execute(
             'SELECT key,body FROM draft_revisions ORDER BY key,rev'))
@@ -246,6 +266,21 @@ def citations(key, text, sources):
                         and k.partition('-')[0]==key.partition('-')[0])
 
 
+def challenges(text, key, comparisons):
+    """The same counterexamples block a proposal and suspend an applied rule."""
+    cards=[]
+    for related in comparisons:
+        for e in related['evidence']:
+            if e['field'] in ('Finding','Root cause','Scope','Symptom','Verification'):
+                cards.append(kb.card('note',related['title']+' · '+e['field'],
+                    e['text'].partition(': ')[-1],related['key'],'Jira issue',e['line'],
+                    tickets=[related['key']],basis='reported'))
+    if not cards:
+        return []
+    report=editor.review(cards,as_rules(text),key+'.txt')
+    return [dict(key=x['existing']['source'],reason=x['why']) for x in report['counterexamples']]
+
+
 def issues(text, key, sources, prior, original, comparisons=(), revalidate=False):
     errors=[]
     attrs=[m for line in text.splitlines() if (m:=kb.ATTR.fullmatch(line.strip()))]
@@ -283,19 +318,7 @@ def issues(text, key, sources, prior, original, comparisons=(), revalidate=False
         try:
             review_text=as_rules(text)
             report=editor.review(evidence,review_text,key+'.txt')
-            # Similar causes can be different. Use other tickets to challenge broad actions only.
-            # The symptom lines let the editor decide whether another ticket is the same kind of case.
-            if comparisons:
-                others=[]
-                for related in comparisons:
-                    for e in related['evidence']:
-                        if e['field'] in ('Finding','Root cause','Scope','Symptom','Verification'):
-                            others.append(kb.card('note',related['title']+' · '+e['field'],
-                                e['text'].partition(': ')[-1],related['key'],'Jira issue',e['line'],
-                                tickets=[related['key']],basis='reported'))
-                if others:
-                    for x in editor.review(others,review_text,key+'.txt')['counterexamples']:
-                        errors.append(x['existing']['source']+' · '+x['why'])
+            errors.extend(c['key']+' · '+c['reason'] for c in challenges(text,key,comparisons))
             # A cause recorded on this ticket is named, like one from another ticket.
             errors.extend((x['existing']['source']+' · ' if x['check']=='recorded cause' else '')+x['why']
                           for x in report.get('counterexamples',[]))
@@ -316,43 +339,51 @@ def as_rules(text):
     return re.sub(r'(?im)^(?:instruction|操作指引)\s*[:：]', 'Resolution:',text)
 
 
-def comparison_set(ticket,sources,general=False):
-    # Keep the cross-case check small. Only relevant approved or historical sources
-    # in the same project should challenge a new instruction.
-    project=ticket['key'].partition('-')[0]
-    declared=set(citations(ticket['key'],ticket.get('summary',''),sources))
-    for key in declared-{ticket['key']}:
-        yield sources[key]
-    recorded=[]
-    for item in sources.values():
-        if item['key'] in declared or item['key'].partition('-')[0]!=project:
-            continue
-        causes=[e for e in item['evidence'] if e['field'] in ('Finding','Root cause')]
-        if any(editor._LATE.search(e['text']) or editor._BUNDLED.search(e['text']) for e in causes):
-            yield item
-        elif causes:
-            recorded.append(item)
-    if general:
-        # Any other ticket with a recorded cause can be a counterexample. Nearest symptom first.
-        seen=editor.words(ticket['title'])
-        recorded.sort(key=lambda item:(-editor.overlap(seen,editor.words(item['title']))[0],item['key']))
-        yield from recorded
-
-
 def comparisons_for(ticket,sources,text):
-    """Other resolved tickets that may challenge a rule in this draft.
+    """Prioritize distinct, in-scope recorded causes. Bound each editor comparison.
 
-    A pricing action is compared as before. Any rule that claims to cover the
-    symptom is compared with every recorded cause, whatever the subject.
+    Repeated reports of one cause must not fill all 40 slots ahead of a new
+    exception. Explicit source links and the two recognized pricing risks come
+    first, then similar symptoms. Prefer recent examples within each tier.
     """
     try:
         general=bool(editor.general_rules(editor.read_note(as_rules(text))))
     except ValueError:
         general=False
-    if not (general or editor._PRICE_ACTION.search(text)):
+    pricing=bool(editor._PRICE_ACTION.search(text))
+    if not (general or pricing):
         return []
+    key=ticket['key']
+    declared=set(citations(key,ticket.get('summary','')+' '+text,sources))
+    project=key.partition('-')[0]
+    restriction=guide._field(text,{'scope','范围'})
+    scope=editor._scope(restriction or ticket['title'])
+    required=guide._qualifiers(restriction,'')
+    seen=editor.words(guide._seen(ticket))
+    ranked=[]
+    for other,item in sources.items():
+        if other==key or other.partition('-')[0]!=project:
+            continue
+        causes=[e['text'] for e in item['evidence'] if e['field'] in ('Finding','Root cause')]
+        if not causes:
+            continue
+        risk=pricing and any(editor._LATE.search(c) or editor._BUNDLED.search(c) for c in causes)
+        if not (general or risk or other in declared):
+            continue
+        actual=guide._stated(item,('Scope',)) or item['title']+' '+item['summary']
+        if editor._apart(scope,editor._scope(actual)):
+            continue
+        if required and not required.issubset({s.casefold() for s in guide._terms(guide._text(item))}):
+            continue
+        match=editor.overlap(seen,editor.words(guide._seen(item)))[0]
+        priority=(other in declared,risk,match,item.get('updated',''),other)
+        ranked.append((priority,tuple(c.casefold() for c in causes),item))
     result=[]
-    for item in comparison_set(ticket,sources,general):
+    distinct=set()
+    for _,cause,item in sorted(ranked,reverse=True):
+        if cause in distinct:
+            continue
+        distinct.add(cause)
         result.append(item)
         if len(result)==40:
             break
@@ -392,6 +423,44 @@ def make_draft(db,ticket,sources,old=None):
     return row
 
 
+def recheck_publication(db,row,ticket,sources):
+    """Withdraw challenged advice without discarding a reviewer's replacement.
+
+    The article remains in reviewer history while its source is eligible.
+    Neither removal of the counterexample nor a rejected correction publishes
+    anything. Always require a fresh approval followed by explicit application.
+    """
+    page=row.get('page')
+    if not page or (row.get('suspended') and not row.get('challenges')):
+        return
+    key=ticket['key']
+    found=challenges(page['text'],key,comparisons_for(ticket,sources,page['text']))
+    if row.get('challenges',[])==found:
+        return
+    newly_suspended=not row.get('suspended')
+    row.update(suspended=True,challenges=found)
+    row.pop('approval',None)
+    d=row['draft']
+    reopen=newly_suspended and d['status'] in ('applied','rejected')
+    if reopen:
+        d.update(text=page['text'],before=page['text'],base=page['version'])
+    d['revalidate']=True
+    check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
+    if reopen or d['status'] not in ('returned','rejected'):
+        d['status']='held' if d['issues'] else 'pending'
+    d['rev']=next_revision(db)
+    if reopen:
+        snapshot_draft(db,d,'CaseRelay','reopen')
+    # The event and discussion outlive a counterexample. Keep its identity and
+    # claim only in replaceable fields that are re-evaluated on the next sync.
+    note=('A resolved case challenges the published instruction. Guidance is suspended for review.'
+          if newly_suspended else
+          'The evidence challenging this publication changed. Review and apply before reuse.')
+    d['messages']=d['messages'][-80:]+[dict(role='agent',at=stamp(),text=note)]
+    event(db,'CaseRelay',key,'suspended' if newly_suspended else 'rechecked',note,d['rev'])
+    put(db,key,row)
+
+
 def recheck(db,row,ticket,sources):
     """Show a challenge from a ticket that was resolved after this draft was written.
 
@@ -399,13 +468,14 @@ def recheck(db,row,ticket,sources):
     no visible reason. An approval given before the new evidence does not carry forward.
     """
     d=row['draft']
-    if d['status'] not in ('pending','held','approved'):
+    if d['status'] not in ('pending','held','approved','returned','rejected'):
         return
     before=list(d['issues'])
     check_draft(d,row['original'],sources,comparisons_for(ticket,sources,d['text']))
     if d['issues']==before:
         return
-    d['status']='held' if d['issues'] else 'pending'
+    if d['status'] not in ('returned','rejected'):
+        d['status']='held' if d['issues'] else 'pending'
     row.pop('approval',None)
     d['messages']=d['messages'][-80:]+[dict(role='agent',at=stamp(),
         text='Other resolved tickets changed. The checks on this draft were run again.')]
@@ -420,7 +490,14 @@ def refresh(home, view, stats, publish):
     selected={t['key']:t for t in tickets if t['status']=='resolved' and not t.get('excluded_resolution')}
     with transaction(home,True,True) as db:
         feedback_queue.prune(db, {t["key"] for t in tickets})
+        replay.remember(db,tickets)
         old=records(db)
+        # First refresh of a legacy profile always checks applied rules. Later
+        # polls skip the editor when the set of eligible evidence is identical.
+        db.execute('CREATE TABLE IF NOT EXISTS checked_evidence (id INTEGER PRIMARY KEY, digest TEXT NOT NULL)')
+        last=db.execute('SELECT digest FROM checked_evidence WHERE id=1').fetchone()
+        digest=signature({k:(_source(t),t['updated']) for k,t in selected.items()})
+        changed=not last or last[0]!=digest
         gone=old.keys()-selected.keys()
         # Withdraw dependent articles as well. Do not keep secondary copies of
         # revoked issue excerpts in historical editions or reviewer threads.
@@ -443,7 +520,9 @@ def refresh(home, view, stats, publish):
             prior=old.get(key)
             if (prior and prior['source']==_source(ticket) and
                     all(_source(selected[k])==sig for k,sig in prior.get('dependencies',{}).items())):
-                recheck(db,prior,ticket,selected)
+                if changed:
+                    recheck_publication(db,prior,ticket,selected)
+                    recheck(db,prior,ticket,selected)
                 continue
             label=(key.partition('-')[0],candidate(ticket),_files(ticket))
             if label in known and not prior:
@@ -460,6 +539,7 @@ def refresh(home, view, stats, publish):
             known[label]=key
             made+=1
         stats['wiki_proposals']=made
+        db.execute('INSERT OR REPLACE INTO checked_evidence VALUES(1,?)',(digest,))
         db.execute('INSERT OR REPLACE INTO meta VALUES(1,?,?)',(signature(view),stats['as_of']))
         publish()
 
@@ -542,10 +622,11 @@ def apply_action(db, row, ticket, actor, action, p, sources):
         else:
             if row.get('approval')!=signature([row['source'],d['base'],d['text']]):
                 raise ValueError('Approved text or evidence changed. A new review is required.')
-            version=d['base']+1
-            page=dict(key=key,title=d['title'],version=version,text=d['text'])
+            version=next_publication(db)
+            page=dict(key=key,title=d['title'],version=version,edition_id=uuid4().hex,text=d['text'])
             db.execute('INSERT INTO editions VALUES(?,?,?)',(key,version,dump(page)))
             row.update(page=page,suspended=False)
+            row.pop('challenges',None)
             d['status']='applied'
     else:
         raise ValueError('This action is unavailable.')
@@ -556,12 +637,12 @@ def apply_action(db, row, ticket, actor, action, p, sources):
     row.setdefault('dependencies',{}).update({k:_source(sources[k]) for k in d['sources'][1:]})
     d['rev']=next_revision(db)
     if prior_text!=d['text'] or action in ('reopen','apply'):
-        snapshot_draft(db,d,actor,action)
+        snapshot_draft(db,d,actor,action,row.get('page'))
     put(db,key,row)
     event(db,actor,key,action,why,d['rev'])
 
 
-def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agent=False,*,suggestion=None):
+def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agent=False,*,suggestion=None,lookup=None):
     """Return one coherent desk view, no senior notes in the analyst channel."""
     p=payload or {}
     change=action not in ('state','ask','brief','history','inbox')
@@ -602,6 +683,7 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
             if action=='model_edit' and p.get('origin'):
                 origin=p['origin']
                 if not any(f['id']==origin['id'] and f['key']==key and f['rev']==origin['rev']
+                           and not f.get('archived_version')
                            and f['status'] in ('new','planned') for f in feedback_queue.visible(db,actor,True)):
                     raise ValueError('Feedback changed. Read the latest reply and request a new preview.')
             apply_action(db,rows[key],by_key[key],actor,action,p,sources)
@@ -614,6 +696,8 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
             if t['key']==key or (t['status']=='open' and action!='brief'):
                 t.update(guide.advise(t,tickets,prepared))
                 t['steps_zh']=guide.advise(t,tickets,prepared,'zh')['steps']
+                if t['status']=='open':
+                    t['next_question']=replay.next_question(t,prepared,by_key)
             else:
                 t.update(steps=[],guidance=[])
         for t in tickets:
@@ -639,6 +723,11 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
                 log.append(dict(zip(('at','actor','key','event','reason','rev'),r)))
         state=dict(demo=False,actor=actor,reviewer=reviewer,as_of=meta[1],tickets=tickets,
                    wiki=wiki,drafts=drafts,log=log,pricers=directory)
+        if reviewer and not agent:
+            state['clusters']=replay.clusters(drafts)
+            selected=p.get('replay_key')
+            if isinstance(selected,str) and selected in rows:
+                state['replay']=replay.compare(rows[selected]['draft'],tickets,db)
         if not agent:
             state['submissions']=feedback_queue.visible(db,actor,reviewer)
         if feedback_change:
@@ -650,4 +739,6 @@ def dispatch(home,actor,reviewer,action='state',payload=None,jira_base=None,agen
                              pricers.answer(directory,text,lang,ticket=by_key[key]) or
                              tagging.answer(by_key[key],text,lang) or
                              guide.answer(by_key[key],tickets,text,lang))
+        if lookup is not None:
+            lookup(state,view,db)
         return state

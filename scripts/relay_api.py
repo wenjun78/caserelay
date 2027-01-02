@@ -1,4 +1,4 @@
-"""Bounded GETs for an approved Jira search and optional visible attachments."""
+"""Bounded GETs for approved Jira search, discussion pages and optional visible attachments."""
 import json
 import os
 import re
@@ -62,7 +62,12 @@ def client(token, jira, opener=None):
 
     def get(url, params=None):
         if url != allowed:
-            raise ValueError('Unexpected Jira read endpoint.')
+            # Accept only a canonical, explicitly enabled comment route for this project.
+            key = url.split('/')[-2] if isinstance(url, str) and '/' in url else ''
+            if (not jira.get('page_comments') or url != jira_read.comment_url(jira, key)
+                    or not isinstance(params, dict)
+                    or params != jira_read.comment_query(params.get('startAt'))):
+                raise ValueError('Unexpected Jira read endpoint.')
         if params:
             url += '?' + parse.urlencode(params, doseq=True)
         headers = {'Authorization': 'Bearer ' + token(), 'Accept': 'application/json',

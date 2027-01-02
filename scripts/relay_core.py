@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 
+import daily_history
 import jira_read
 import attachments
 import investigation
@@ -17,7 +18,7 @@ import similarity
 
 SQL = re.compile(r'(?i)(?:\b(?:select|insert into|delete from|drop table|update\s+\S+\s+set|create table|alter table|merge into)\b|^\s*(?:where|union|join|group by|order by|from|set|and|or)\b|[\x27\x22].*[\x27\x22])')
 SENSITIVE = re.compile(r'(?i)(authorization\s*[:=]|passcode|token\s*[:=]|client_secret|-----BEGIN|jdbc:|://|[A-Za-z0-9_-]{60,})')
-DATABASE = 'relay-jira.sqlite3'
+DATABASE = daily_history.DATABASE
 
 
 def safe(line, length=250):
@@ -245,6 +246,7 @@ def sync(cfg, home, jira_get, now=None, file_key=None):
                      revised=sum(current[k] != before[k][0] for k in current.keys() & before.keys()),
                      suggested=sum(bool(c.get('suggestions')) for c in view), cards=len(view))
         stats.update(file_stats)
+        daily_history.checkpoint(db, rows, stats['as_of'], cfg.get('daily_history', False))
         db.execute('DELETE FROM seen')
         db.executemany('INSERT INTO seen VALUES (?,?,?)',
                        [(k, digest, json.dumps(matches[k])) for k, digest in current.items()])

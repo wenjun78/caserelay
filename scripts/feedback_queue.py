@@ -33,6 +33,12 @@ def exists(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_feedback'").fetchone()
 
 
+def _identity(page):
+    """New feedback on a pre-upgrade article can still bind to an exact edition."""
+    import learning as register
+    return page.get('edition_id') or 'legacy-' + register.signature(page)
+
+
 def visible(db, actor, reviewer):
     if not exists(db):
         return []
@@ -42,8 +48,22 @@ def visible(db, actor, reviewer):
         query += ' WHERE owner=?'
         args = (actor,)
     items = []
+    active = {}
     for (raw,) in db.execute(query + ' ORDER BY id DESC', args):
         item = json.loads(raw)
+        if item.get('version'):
+            # Never infer an earlier citation's identity from recycled display
+            # numbers. Old reports without an edition ID remain readable only.
+            key = item['key']
+            if key not in active:
+                record = db.execute('SELECT body FROM cases WHERE key=?', (key,)).fetchone()
+                row = json.loads(record[0]) if record else {}
+                active[key] = row.get('page') if not row.get('suspended') else None
+            page = active[key]
+            if (not page or page['version'] != item['version']
+                    or _identity(page) != item.get('edition_id')):
+                item['archived_version'] = item.pop('version')
+        item.pop('edition_id', None)
         if not reviewer:
             for field in ('suggestion','engine','refs','actor'):
                 item.pop(field, None)
@@ -87,6 +107,8 @@ def change(db, actor, action, payload, tickets, snapshot, suggestion):
         row = dict(id=idx, key=key, text=text, actor=actor, category=category, status='new',
                    version=payload.get('version'), created=register.stamp(), replies=[],
                    suggestion=message, engine=engine, refs=[key] if key else [])
+        if row['version']:
+            row['edition_id'] = _identity(page['page'])
         event = 'feedback received'
     else:
         idx = payload.get('id')

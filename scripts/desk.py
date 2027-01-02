@@ -20,6 +20,11 @@ import desk_chat
 import attachments
 import relay_core
 import review
+import procedures
+import discovery
+import daily_history
+import discussion
+import queue_page
 
 
 ADAPTER = r"""
@@ -139,11 +144,27 @@ def rehearsal(home,resolved=False):
                b'Please check the parent amount before adding a separate cost.\r\n')
         attach('43','component-costs.csv','text/csv',
                b'Component,Cost treatment,Parent total\r\nC-018,Included in parent,124.00 MYR\r\n')
+    if (Path(home)/'rehearsal-only').is_file():
+        # Include the packaged, fictional release SQL in the live demonstration.
+        example = kb.REF/'knowledge-sample'/'OPS-104-release.sql'
+        target = Path(home)/'sample-sql.html'
+        if not target.exists():
+            cards = kb.from_source(example.name, 'file', example.read_text(encoding='utf-8'),
+                                   '2025-06-05', sqlfile=True)
+            kb.write_index(cards, target, False)
+        cfg['reviewed_seed'] = str(target.resolve())
     def get(*_):
         return dict(issues=items,startAt=0,total=len(items))
     get.read_attachment=lambda entry: blobs[entry['id']]
     return relay_core.sync(cfg,home,get,
                            now=datetime(2026,6,20,13 if resolved else 12,tzinfo=timezone.utc))
+
+
+def update_marker(db, actor, reviewer):
+    # Poll a small change marker. Never rebuild the desk or translate a page on a timer.
+    snapshot = db.execute('SELECT snapshot,as_of FROM meta WHERE id=1').fetchone()
+    seq = db.execute('SELECT max(id) FROM events').fetchone()[0]
+    return learning.signature([actor, reviewer, snapshot, seq, procedures.today().isoformat()])
 
 
 class Desk:
@@ -159,6 +180,18 @@ class Desk:
         cfg={} if self.demo else policy(self.home)
         if self.senior and not self.demo and self.actor not in cfg.get('reviewers',[]):
             raise ValueError('Reviewer access is unavailable. Check the local reviewer list.')
+        if action=='queue':
+            page = queue_page.read(self.home, self.actor, self.senior, payload, marker=update_marker)
+            if page is not None:
+                page.update(demo=self.demo,temporary=self.demo)
+                return page
+            action='state'
+        if action=='pulse':
+            with learning.transaction(self.home) as db:
+                return dict(marker=update_marker(db, self.actor, self.senior))
+        if action in procedures.ACTIONS:
+            procedures.change(self.home, self.actor, self.senior, action, payload)
+            action='state'
         if action=='read_files':
             if self.demo or self.file_refresh is None:
                 raise ValueError('Open a local desk with file refresh enabled.')
@@ -182,7 +215,7 @@ class Desk:
             self.previews.clear()
             rehearsal(self.home)
             action='state'
-        if action not in {'state','ask','ask_wiki','feedback','edit','revise','return','reject','approve','apply','reopen',
+        if action not in {'state','ask','ask_wiki','ask_all','discussion','feedback','edit','revise','return','reject','approve','apply','reopen',
                           'submit_item','respond_item','preview_edit','model_edit'}:
             raise ValueError('Action unavailable. Jira actions remain manual.')
         config=cfg.get('assistant')
@@ -194,9 +227,27 @@ class Desk:
                 raise ValueError('Generate a new preview for the current revision.')
             payload=dict(payload,text=preview['text'],prompt=preview['prompt'],origin=preview.get('origin'))
         suggestion=desk_chat.incoming(self.home,self.actor,config,payload) if action=='submit_item' else None
-        op='state' if action in ('ask_wiki','preview_edit') else action
-        state=learning.dispatch(self.home,self.actor,self.senior,op,payload,base_url(self.home,cfg),suggestion=suggestion)
+        def enrich(state, view, db):
+            state['procedures'] = procedures.visible(db, self.senior)
+            state['marker'] = update_marker(db, self.actor, self.senior)
+            if action == 'ask_all':
+                discovery.search(state, view, payload.get('text'), payload.get('lang'))
+            if state['procedures']:
+                for t in state['tickets']:
+                    if t['status']=='open':
+                        t['checks'] = [i['id'] for i in discovery.procedure_matches(
+                            state['procedures'], t['title']+' '+t['summary'], automatic=True)]
+        op='state' if action in ('ask_wiki','ask_all','discussion','preview_edit') else action
+        state=learning.dispatch(self.home,self.actor,self.senior,op,payload,base_url(self.home,cfg),
+                                suggestion=suggestion, lookup=enrich)
+        state['daily_history'] = daily_history.read(self.home, state['as_of'])
+        state['today'] = procedures.today().isoformat()
         state['assistant_enabled']=bool(config)
+        if action == 'discussion':
+            selected = next((r for r in state['tickets'] if r['key'] == payload.get('key')), None)
+            if selected is None:
+                raise ValueError('Choose a current ticket.')
+            state['discussion'] = discussion.analyze(selected, config, payload.get('lang', 'en'))
         if action=='preview_edit':
             change=desk_chat.preview(config,state,payload)
             if change['text']:
@@ -218,7 +269,13 @@ class Desk:
             return state
         lang=payload['lang']
         focus=payload.get('key') or payload.get('activeKey','')
-        result=localize.render(state,lang,focus,cfg.get('translation'))
+        translate = cfg.get('translation')
+        if action in ('ask_all','discussion'):
+            # Keep cross-source record lookup model-free, including the surrounding state.
+            result = localize.render(state,lang,focus)
+            result['translate_on_demand'] = bool(translate)
+            return result
+        result=localize.render(state,lang,focus,translate)
         if action=='ask' and result.get('engine')!='model':
             question=payload.get('text','')
             if attachments.QUESTION.search(question):
@@ -288,7 +345,7 @@ def make_server(desk):
 
 
 def launch(desk):
-    desk.call('state',{})
+    desk.call('queue',{})
     server,link=make_server(desk)
     with server:
         print('Private desk active on this computer only. Ctrl+C to stop.', flush=True)
@@ -305,6 +362,12 @@ def bridge(home, key, mode, text=None, rev=None):
     is_agent=actor in cfg.get('agents',[])
     if mode in ('respond','suggest','feedback','inbox') and not is_agent:
         raise ValueError('Use an operator-authorized agent account for the feedback bridge.')
+    if mode=='find':
+        def lookup(state, view, db):
+            state['procedures'] = procedures.visible(db, False)
+            discovery.search(state, view, text, 'zh' if guide_language(text) else 'en')
+        result=learning.dispatch(home,actor,False,lookup=lookup)
+        return dict(as_of=result['as_of'],answer=result['answer'],results=result['results'])
     if mode=='pricers':
         return learning.dispatch(home,actor,False)['pricers']
     if mode=='inbox':
@@ -327,7 +390,7 @@ def guide_language(text):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     sub=ap.add_subparsers(dest='command',required=True)
-    for name in ('serve','rehearse','brief','ask','inbox','pricers','feedback','respond','suggest'):
+    for name in ('serve','rehearse','brief','ask','find','inbox','pricers','feedback','respond','suggest'):
         cmd=sub.add_parser(name)
         if name=='rehearse':
             continue
@@ -338,8 +401,9 @@ def main():
             continue
         if name in ('inbox','pricers'):
             continue
-        cmd.add_argument('key')
-        if name in ('respond','suggest','ask'):
+        if name!='find':
+            cmd.add_argument('key')
+        if name in ('respond','suggest','ask','find'):
             cmd.add_argument('--file',type=Path,required=True,help='Private UTF-8 text, outside the package.')
         if name in ('respond','suggest'):
             cmd.add_argument('--rev',type=int,required=True)

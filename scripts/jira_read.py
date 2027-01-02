@@ -15,6 +15,9 @@ import attachments
 _FIELDS = 'summary,description,created,updated,project,status,resolution,labels,priority,issuetype'
 _PROJECT = re.compile(r'[A-Z][A-Z0-9_]{0,31}')
 _PAGES = 500
+_COMMENT_LIMIT = 200
+_COMMENT_PAGES = 20
+_COMMENT_SIZE = 50
 
 
 def validate(cfg):
@@ -45,6 +48,10 @@ def validate(cfg):
         raise ValueError('Jira include_attachments must be a boolean.')
     if type(cfg.get('include_comments', False)) is not bool:
         raise ValueError('Jira include_comments must be a boolean.')
+    if type(cfg.get('page_comments', False)) is not bool:
+        raise ValueError('Jira page_comments must be a boolean.')
+    if cfg.get('page_comments') and not cfg.get('include_comments'):
+        raise ValueError('Paged discussion requires include_comments.')
     if type(cfg.get('include_worklogs', False)) is not bool:
         raise ValueError('Jira include_worklogs must be a boolean.')
 
@@ -183,7 +190,85 @@ def _worklog_day(value, created):
     return {'coverage': 'complete', 'last_day': latest[:10] if latest else None}
 
 
-def _record(row, cfg):
+def comment_url(cfg, key):
+    """Build an issue URL from the fixed site, REST version and an in-scope key."""
+    if (not cfg.get('page_comments') or not cfg.get('include_comments')
+            or not isinstance(key, str) or not re.fullmatch(r'[A-Z][A-Z0-9_]{0,31}-[1-9][0-9]*', key)
+            or key.partition('-')[0] not in cfg['projects']):
+        raise ValueError('Discussion reading requires an approved issue key.')
+    version = 3 if cfg['kind'] == 'cloud' else 2
+    return cfg['base_url'].rstrip('/') + f'/rest/api/{version}/issue/{key}/comment'
+
+
+def comment_query(offset):
+    if type(offset) is not int or not 0 <= offset < _COMMENT_LIMIT:
+        raise ValueError('Invalid discussion offset.')
+    return dict(startAt=offset, maxResults=min(_COMMENT_SIZE, _COMMENT_LIMIT - offset),
+                orderBy='-created', expand='properties')
+
+
+def _discussion(inline, key, reader):
+    """Select from a complete inline window or restart at zero on the comment endpoint.
+
+    Discard each page after filtering. Never follow a Jira-supplied continuation URL.
+    Pagination drift fails the complete sync. A deliberate per-issue cap is visible.
+    """
+    pages = scanned = 0
+    total = None
+    selected = []
+    partial = False
+    if (isinstance(inline, dict) and isinstance(inline.get('comments'), list)
+            and type(inline.get('total')) is int and inline['total'] == len(inline['comments'])
+            and inline['total'] <= _COMMENT_LIMIT and type(inline.get('startAt')) is int
+            and inline['startAt'] == 0 and inline.get('isLast', True) is True
+            and not inline.get('nextPage')):
+        scanned = total = inline['total']
+        selected, status = investigation.comments(inline, _plain, _utc, investigation.PAGED_LIMIT)
+        partial = status == 'partial'
+    else:
+        if reader is None:
+            raise ValueError('Paged comments require the configured Jira reader.')
+        ids = set()
+        while pages < _COMMENT_PAGES and scanned < _COMMENT_LIMIT:
+            page = reader(key, scanned)
+            pages += 1
+            if (not isinstance(page, dict) or page.get('errors') or page.get('errorMessages')
+                    or page.get('warningMessages') or not isinstance(page.get('comments'), list)
+                    or type(page.get('total')) is not int or page['total'] < 0
+                    or (total is not None and page['total'] != total)
+                    or type(page.get('startAt')) is not int or page['startAt'] != scanned):
+                raise ValueError('Invalid or shifted Jira discussion page. Retry the complete sync.')
+            total = page['total']
+            comments = page['comments']
+            if (len(comments) > comment_query(scanned)['maxResults']
+                    or scanned + len(comments) > total or (not comments and scanned < total)):
+                raise ValueError('Missing or inconsistent Jira discussion page.')
+            for comment in comments:
+                cid = comment.get('id') if isinstance(comment, dict) else None
+                if (type(cid) not in (str, int) or not str(cid).strip()
+                        or len(str(cid)) > 128 or str(cid) in ids):
+                    raise ValueError('Missing or repeated Jira comment identity. Retry the complete sync.')
+                ids.add(str(cid))
+            scanned += len(comments)
+            if (page.get('isLast', scanned == total) is not (scanned == total)
+                    or scanned == total and page.get('nextPage')):
+                raise ValueError('Inconsistent final Jira discussion page.')
+            # A single page's total is validated above. Filter it as a separate window.
+            evidence, status = investigation.comments({'comments': comments}, _plain, _utc, _COMMENT_SIZE)
+            partial |= status == 'partial'
+            selected.extend(evidence)
+            if scanned == total:
+                break
+        partial |= scanned < total or len(selected) > investigation.PAGED_LIMIT
+        selected.sort(key=lambda pair: pair[0])
+        selected = selected[-investigation.PAGED_LIMIT:]
+    coverage = 'partial' if partial or (scanned and not selected) else 'selected' if selected else 'empty'
+    metadata = dict(mode='paged', pages=pages, scanned=scanned, total=total,
+                    retained=len(selected), truncated=partial)
+    return selected, coverage, metadata
+
+
+def _record(row, cfg, reader=None):
     if not isinstance(row, dict) or not isinstance(row.get('fields'), dict):
         raise ValueError('Incomplete Jira issue.')
     f = row['fields']
@@ -210,9 +295,15 @@ def _record(row, cfg):
                      + ' — ' + label)
     # Share line coordinates with both the investigation and the evidence cards.
     lines = '\n\n'.join(p for p in parts if p).splitlines()
-    ranges, coverage = [], 'disabled'
+    created, updated = _utc(f.get('created')), _utc(f.get('updated'))
+    if updated < created:
+        raise ValueError('Jira update predates creation.')
+    ranges, coverage, pagination = [], 'disabled', None
     if cfg.get('include_comments'):
-        selected, coverage = investigation.comments(f.get('comment'), _plain, _utc)
+        if cfg.get('page_comments'):
+            selected, coverage, pagination = _discussion(f.get('comment'), key, reader)
+        else:
+            selected, coverage = investigation.comments(f.get('comment'), _plain, _utc)
         for date, excerpt in selected:
             if lines:
                 lines.append('')
@@ -220,14 +311,13 @@ def _record(row, cfg):
             start = len(lines) + 1
             lines.extend(excerpt)
             ranges.append(dict(line=start, last=len(lines), date=date))
-    created, updated = _utc(f.get('created')), _utc(f.get('updated'))
-    if updated < created:
-        raise ValueError('Jira update predates creation.')
     record = {'id': 'jira:' + key, 'source': key, 'title': title.strip(),
               'text': '\n'.join(lines), 'when': created, 'updated': updated,
               'comment_ranges': ranges, 'comment_coverage': coverage,
               'jira_labels': investigation.labels(f.get('labels')),
               'status': 'resolved' if done else 'open', 'tickets': [key]}
+    if pagination is not None:
+        record['comment_pagination'] = pagination
     excluded = done and (_excluded(label) or _excluded(status.get('name') if isinstance(status, dict) else None))
     if excluded:
         record['excluded_resolution'] = True
@@ -267,6 +357,15 @@ def snapshot(cfg, get_json):
     limit = cfg['max_issues']
     seen_tokens, records = set(), {}
     token, expected, offset = None, None, 0
+    discussion_pages = 0
+
+    def read_comments(key, start):
+        nonlocal discussion_pages
+        if discussion_pages >= _PAGES:
+            raise ValueError('Jira discussion request limit reached. Narrow the project scope or window.')
+        discussion_pages += 1
+        return get_json(comment_url(cfg, key), comment_query(start))
+
     for _ in range(_PAGES):
         query = {'jql': jql, 'fields': fields, 'maxResults': min(50, limit)}
         if not cloud:
@@ -279,7 +378,7 @@ def snapshot(cfg, get_json):
             raise ValueError('Jira returned an error, warning or incomplete search response.')
         rows = result['issues']
         for row in rows:
-            item = _record(row, cfg)
+            item = _record(row, cfg, read_comments)
             if item['id'] in records and (not cloud or item != records[item['id']]):
                 raise ValueError('Jira results shifted during pagination. Retry the full snapshot.')
             records[item['id']] = item

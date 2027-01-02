@@ -39,10 +39,34 @@ python3 scripts/caserelay.py watch
 3. **once** refreshes the selected scope, saves `CaseRelay.html` in the private profile and checkpoints opaque identifiers and content digests in `relay-jira.sqlite3`. Open the HTML locally and confirm the success time and issue count. The file contains readable excerpts and technical identifiers. The separate private wiki register `wiki.sqlite3` contains drafts, feedback, reviewer accounts, decisions and page versions. Treat the entire profile as restricted. See the [desk and approval setup](desk.md) before granting access.
 4. **watch** runs immediately, then waits 15 minutes after each completed cycle. Use `interval_minutes` from 5 to 1440 to adjust it. Reload an already-open dashboard to see a newer snapshot. Press Ctrl+C to stop. For continuous use, run the worker under an approved process supervisor with managed authentication. No system service is installed automatically.
 
+## Jira discussion coverage
+
+Choose the least access needed at setup. Comment access becomes part of the profile scope. To change it after the first sync, create a separate restricted profile.
+
+| Setup flag | Reads | Retains |
+| --- | --- | --- |
+| Neither comment flag | No discussion field | No comment excerpts |
+| `--include-comments` | Only comments included in the Jira search response | Up to 12 selected excerpts per issue |
+| `--page-comments` | The inline field plus extra pages for an absent or incomplete window | Up to 48 selected excerpts per issue |
+
+For an approved test project where closure notes often fall outside the inline window, use the following command once. Include other authorized setup flags on the same command.
+
+```sh
+python3 scripts/caserelay.py setup --page-comments
+```
+
+This sets both `jira.include_comments` and `jira.page_comments` to true. The worker reuses a complete inline window. Otherwise it starts at offset zero on the selected site's issue comments endpoint, requesting the newest comments first. It uses the returned pages alone, avoiding duplicates between the search and the comment endpoint. Allow up to **200 scanned comments or 20 extra pages per issue**, whichever comes first. Each request asks for up to 50 comments. More than 500 extra page requests in one sync stops the refresh. Narrow the scope when this happens.
+
+**Read the coverage before relying on a resolution.** The investigation records the number of pages fetched, scanned comments, reported total, retained excerpts and whether a limit or incomplete parse truncated the record. Zero extra pages means the inline response was sufficient. A smaller retained count can also reflect filtering. A deleted or restricted comment may have affected the outcome. Even when all pages were scanned, the displayed conversation is a selection of evidence.
+
+**Verify visibility.** The reader skips explicit visibility restrictions, internal flags, sensitive comments and SQL-like discussion. It drops author fields and never follows links found in a comment. The account's actual permissions and the visibility metadata supplied by Jira determine what the worker can detect. Before using either comment mode, confirm that the approved account can only read discussion suitable for everyone with local profile access. Test restricted comments and service desk internal notes in an approved test project. If this cannot be verified, leave discussion reading disabled.
+
+**When a read fails.** A transport failure, inconsistent totals, duplicate comment IDs or malformed additional page blocks the refresh. Confirm the last successful timestamp. Treat stale snapshots as restricted and retire them when the permitted scope changes. For scheduled local aggregate reports, see [daily history](daily.md#scheduled-local-history).
+
 ## What gets refreshed
 
 - The Jira snapshot includes issues updated within a rolling window of 150 days by default. Set `days` from 1 to 365. The default safety cap is 2,000 issues. Reduce the window if necessary. The worker requires complete pagination before publishing.
-- Each issue contributes its key, project, summary, description, timestamps, issue type, priority, status, a filtered set of existing labels and resolution where available. Optional `include_comments` selects up to 12 relevant comment excerpts from the inline Jira search result. Explicitly restricted comments are skipped. When approved, enable `include_comments` before the first sync if engineers record resolutions in Jira comments. The default is false. To opt in during setup, run `python3 scripts/caserelay.py setup --include-comments` on an approved scope. This reads selected public Jira excerpts supplied by the search response. Private comments and internal messaging apps are outside this workflow.
+- Each issue contributes its key, project, summary, description, timestamps, issue type, priority, status, a filtered set of existing labels and resolution where available. Comments are off by default. [Discussion settings](#jira-discussion-coverage) control whether the desk can use selected inline or paginated excerpts.
 - File reading is off by default. For a new approved profile, run `python3 scripts/caserelay.py setup --include-attachments`. Add `--include-comments` if authorized. See the [file guide](attachments.md) for local dependencies, read limits, selected refresh and retention. A successful search can include files that could only be listed. Check each file status separately.
 - [Daily summary](daily.md) uses the last successful snapshot. Worklog reading is off by default. With authorization to read the inline worklog field, create a profile using `python3 scripts/caserelay.py setup --include-worklogs`. Only coverage and the latest visible entry date are kept for open tickets. Partial or missing results are unknown.
 - Routing is enabled by default. The worker requests the assignee, logged issue time and resolution date. It groups records in memory. Display names and ticket-level time summaries can appear in the private snapshot. To disable these fields set `include_routing` to false before the first sync.
@@ -61,3 +85,4 @@ If a read fails, inspect the last successful timestamp. Authentication errors re
 - [Jira Cloud issue search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) and [Cloud OAuth requests](https://developer.atlassian.com/cloud/oauth/getting-started/making-calls-to-api/)
 - [Jira Data Center search](https://developer.atlassian.com/server/jira/platform/rest/v10006/api-group-search/) and [Data Center authentication](https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html)
 - [Jira Cloud attachment content](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-attachments/) and [Jira Data Center attachment metadata](https://developer.atlassian.com/server/jira/platform/rest/v12000/api-group-attachment/)
+- [Jira Cloud issue comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/) and [Jira Data Center issue comments](https://developer.atlassian.com/server/jira/platform/rest/v11000/api-group-issue/)
